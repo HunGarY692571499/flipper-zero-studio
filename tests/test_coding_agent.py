@@ -105,5 +105,5 @@ def test_agent_endpoints_preview_and_zip(monkeypatch, tmp_path):
     assert any(n.endswith("main.c") for n in names)
     assert any(n.endswith("companion/index.html") for n in names)
     home = client.get("/").text
-    assert 'id="tab-studio"' in home
-    assert "studio.js" in home
+    assert 'id="view-studio"' in home
+    assert "masterclass.js" in home

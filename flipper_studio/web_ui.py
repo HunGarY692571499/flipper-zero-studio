@@ -29,6 +29,12 @@ async def _body(request: Request) -> dict:
         return {}
 
 
+@app.get("/favicon.ico")
+def favicon():
+    from fastapi.responses import Response
+    return Response(status_code=204)
+
+
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
@@ -498,6 +504,24 @@ def api_project_export(slug: str):
     from . import coding_agent
     data = coding_agent.export_zip(slug)
     return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'})
+
+
+
+@app.post("/api/hardware/input")
+async def api_hardware_input(request: Request):
+    b = await _body(request)
+    try:
+        key = b.get("key", "ok")
+        kind = b.get("kind", "short")
+        m = get_manager()
+        if m.hardware is not None and m.active is m.hardware:
+            m.hardware.press(key, kind)
+            return {"ok": True, "target": "hardware", "key": key}
+        st = m.sandbox.press(key, kind)
+        screen = m.sandbox.screen_state()
+        return {"ok": True, "target": "preview", "key": key, "screen": screen}
+    except Exception as e:
+        return _err(e)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

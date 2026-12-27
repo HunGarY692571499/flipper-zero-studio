@@ -4,364 +4,195 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flipper Zero Studio</title>
-<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%2307080b%22/><rect x=%226%22 y=%2211%22 width=%2220%22 height=%2210%22 rx=%223%22 fill=%22%23ff8c00%22/></svg>">
+<link rel="stylesheet" href="/static/masterclass.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">
-    <svg class="logo" viewBox="0 0 64 40" aria-hidden="true">
-      <path d="M4 26 C10 14, 26 8, 40 12 C48 14, 54 18, 60 16 C56 22, 52 24, 50 28 C44 34, 30 36, 20 32 C14 30, 8 30, 4 26 Z" fill="#ff8200"/>
-      <path d="M30 12 C32 4, 40 2, 44 6 C40 8, 38 10, 37 13 Z" fill="#ff8200"/>
-      <circle cx="47" cy="19" r="1.8" fill="#0b0d10"/>
-      <path d="M50 24 C53 25, 56 24, 58 22" stroke="#0b0d10" stroke-width="1.2" fill="none"/>
-    </svg>
-    <div>
-      <div class="brand-title">Flipper Zero Studio</div>
-      <div class="brand-sub">Vibecoding · MCP · VM-Sandbox</div>
-    </div>
+  <div class="wordmark">
+    <span class="mark" aria-hidden="true"></span>
+    <span>Flipper Studio</span>
   </div>
-  <nav class="tabs" id="tabs">
-    <button data-tab="studio" class="active">Studio</button>
-    <button data-tab="sandbox">Sandbox</button>
-    <button data-tab="fap">Fullstack Vibecoder</button>
-    <button data-tab="modules">Module</button>
-    <button data-tab="providers">AI Providers &amp; Abos</button>
-    <button data-tab="mcp">MCP &amp; Skill</button>
+  <nav class="views" id="views">
+    <button data-view="studio" class="active">Studio</button>
+    <button data-view="device">Gerät &amp; IR</button>
+    <button data-view="code">Code &amp; MCP</button>
   </nav>
-  <div class="modes" id="modes">
-    <button data-mode="sandbox">VM Sandbox</button>
-    <button data-mode="usb">USB Serial</button>
-    <button data-mode="bluetooth">Bluetooth</button>
+  <div class="top-actions">
+    <button class="pill" id="btnProviders">KI-Anbieter</button>
+    <button class="pill connect" id="btnConnect"><span class="dot" id="connDot"></span><span id="connLabel">Gerät verbinden</span></button>
   </div>
 </header>
 
 <main>
-  <section class="tab active" id="tab-studio">
-    <div class="studio-head">
-      <span class="pill" id="connPill">VM-SANDBOX</span>
-      <button class="pill provider-pill" id="providerPill">KI: Offline</button>
-      <select id="projectSwitch" title="Projekt"><option value="">Neues Projekt</option></select>
-      <span class="spacer"></span>
-      <button id="btnStudioBuild">Build .fap</button>
-      <button id="btnStudioDeploy">Deploy to Flipper</button>
-      <a class="btnlink" id="btnStudioExport" href="#">Export .zip</a>
-    </div>
-    <div id="providerBanner" class="provider-banner hidden">
-      <span>AI Provider verbinden für unbegrenztes Custom-Coding</span>
-      <button id="btnBannerConnect">Verbinden</button>
-    </div>
-    <div class="studio-split">
-      <div class="agent-pane">
-        <div class="chips" id="starterChips">
-          <button data-prompt="Herzfrequenz-Messer mit BPM-Kurve">Herzfrequenz-Messer mit BPM-Kurve</button>
-          <button data-prompt="Blaupunkt TV IR-Fernbedienung">Blaupunkt TV IR-Fernbedienung</button>
-          <button data-prompt="NFC Tag-Logger + Web-Dashboard">NFC Tag-Logger + Web-Dashboard</button>
-          <button data-prompt="Sub-GHz Frequenz-Scanner UI">Sub-GHz Frequenz-Scanner UI</button>
-        </div>
-        <div class="agent-timeline" id="agentTimeline"><div class="muted">Beschreibe die Flipper-App. Der Coding-Agent plant, schreibt Dateien, prüft die VM und legt Versionen an.</div></div>
-        <div class="composer">
-          <textarea id="agentPrompt" rows="3" placeholder="z. B. Bau eine App zum Herzfrequenz messen"></textarea>
-          <button class="primary" id="btnAgentSend">Senden</button>
-        </div>
+  <section class="view active" id="view-studio">
+    <aside class="chat glass">
+      <div class="chat-head">
+        <h1>App beschreiben</h1>
+        <select id="projectSwitch" aria-label="Projekt"><option value="">Neues Projekt</option></select>
       </div>
-      <div class="work-pane">
-        <div class="modebar" id="workModes">
-          <button data-work="preview" class="active">Preview</button>
-          <button data-work="code">Code</button>
-          <button data-work="hardware">Hardware</button>
-          <button data-work="mcp">MCP</button>
-        </div>
-        <div class="work-view active" id="work-preview">
-          <div class="preview-grid">
-            <div class="device compact-device">
-              <div class="device-top"><span class="led"></span><span>FLIPPER ZERO</span><span class="device-mode">OLED 128×64</span></div>
-              <div class="oled-bezel"><canvas id="studioOled" width="128" height="64"></canvas></div>
-              <div class="controls">
-                <div class="dpad">
-                  <button class="dbtn up" data-key="up">▲</button>
-                  <button class="dbtn left" data-key="left">◀</button>
-                  <button class="dbtn ok" data-key="ok">OK</button>
-                  <button class="dbtn right" data-key="right">▶</button>
-                  <button class="dbtn down" data-key="down">▼</button>
-                </div>
-                <button class="backbtn" data-key="back">↩ Back</button>
-              </div>
-            </div>
-            <div class="companion-wrap" id="companionWrap">
-              <div class="panel-head"><span>Companion</span><span class="muted" id="companionUrl"></span></div>
-              <iframe id="companionFrame" title="Companion Vorschau" sandbox="allow-scripts allow-same-origin"></iframe>
-            </div>
-          </div>
-          <div class="badges" id="previewBadges"><span class="pill">Noch kein Projekt</span></div>
-        </div>
-        <div class="work-view" id="work-code"><div id="codeMount"></div></div>
-        <div class="work-view" id="work-hardware"><div id="hardwareMount"></div></div>
-        <div class="work-view" id="work-mcp"><div id="mcpMount"></div></div>
+      <div class="chips" id="starterChips">
+        <button data-prompt="Herzfrequenz-App">Herzfrequenz-App</button>
+        <button data-prompt="Blaupunkt IR Fernbedienung">Blaupunkt IR</button>
+        <button data-prompt="NFC Tag-Logger + Web-Dashboard">NFC Logger</button>
+        <button data-prompt="Timer App mit Countdown">Timer</button>
       </div>
-    </div>
-    <aside class="provider-drawer hidden" id="providerDrawer">
-      <div class="panel-head"><span>AI Provider</span><button class="ghost" id="btnDrawerClose">Schließen</button></div>
-      <div id="drawerMount"></div>
+      <div id="providerBanner" class="banner hidden">
+        <span>KI-Anbieter verbinden für freies Custom-Coding</span>
+        <button id="btnBannerConnect">Verbinden</button>
+      </div>
+      <div class="timeline" id="agentTimeline">
+        <p class="empty">Beschreibe die App. Der Agent plant, schreibt die Dateien und zeigt sie direkt auf dem Flipper-Display.</p>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="agentPrompt" rows="2" placeholder="z. B. Herzfrequenz-App mit BPM-Kurve"></textarea>
+        <button class="primary" id="btnAgentSend" type="submit">Senden</button>
+      </form>
     </aside>
+
+    <section class="stage">
+      <div class="keylight" aria-hidden="true"></div>
+      <div class="flipper" id="flipper">
+        <div class="case-shine" aria-hidden="true"></div>
+        <div class="ir-window" aria-hidden="true"></div>
+        <div class="screen-well">
+          <div class="screen-glass">
+            <canvas id="studioOled" width="128" height="64" aria-label="Live-Display 128 mal 64"></canvas>
+            <div class="pixel-grid" aria-hidden="true"></div>
+            <div class="glass-reflect" aria-hidden="true"></div>
+          </div>
+        </div>
+        <span class="status-led" id="statusLed" aria-hidden="true"></span>
+        <div class="controls">
+          <div class="dpad">
+            <button class="dbtn up" data-key="up" aria-label="Hoch"><span></span></button>
+            <button class="dbtn left" data-key="left" aria-label="Links"><span></span></button>
+            <button class="dbtn ok" data-key="ok" aria-label="OK">OK</button>
+            <button class="dbtn right" data-key="right" aria-label="Rechts"><span></span></button>
+            <button class="dbtn down" data-key="down" aria-label="Runter"><span></span></button>
+          </div>
+          <button class="backbtn" data-key="back" aria-label="Zurück">↩</button>
+        </div>
+        <div class="speaker" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="lanyard" aria-hidden="true"></div>
+      </div>
+      <div class="desk-shadow" aria-hidden="true"></div>
+      <div class="actionbar glass">
+        <button id="btnDeploy">Auf Flipper laden</button>
+        <button id="btnBuild">.fap bauen</button>
+        <a class="btnlink" id="btnExport" href="#">ZIP laden</a>
+        <button id="btnCompanion" class="hidden">Companion öffnen</button>
+      </div>
+      <p class="stage-caption" id="previewCaption">Live-Display · App-Vorschau</p>
+    </section>
   </section>
 
-  <!-- ================= SANDBOX ================= -->
-  <section class="tab" id="tab-sandbox">
-    <div class="grid-sandbox">
-      <div class="panel device-panel">
-        <div class="panel-head"><span>Flipper-VM Sandbox</span><span class="pill" id="screenName">desktop</span></div>
-        <div class="device">
-          <div class="device-top"><span class="led" id="led"></span><span>FLIPPER ZERO</span><span class="device-mode" id="deviceMode">VM-SANDBOX</span></div>
-          <div class="oled-bezel">
-            <canvas id="oled" width="128" height="64" aria-label="Flipper OLED 128x64"></canvas>
-          </div>
-          <div class="controls">
-            <div class="dpad">
-              <button class="dbtn up" data-key="up" title="Hoch">▲</button>
-              <button class="dbtn left" data-key="left" title="Links">◀</button>
-              <button class="dbtn ok" data-key="ok" title="OK">OK</button>
-              <button class="dbtn right" data-key="right" title="Rechts">▶</button>
-              <button class="dbtn down" data-key="down" title="Runter">▼</button>
-            </div>
-            <button class="backbtn" data-key="back" title="Zurück">↩ Back</button>
-          </div>
-          <div class="hint">Tastatur: Pfeiltasten · Enter = OK · Esc = Back</div>
+  <section class="view" id="view-device">
+    <div class="two-col">
+      <div class="glass panel">
+        <h2>Verbindung</h2>
+        <p class="muted" id="deviceSummary">Nicht verbunden</p>
+        <div class="row">
+          <button class="primary" id="btnScanUsb">USB suchen</button>
+          <button id="btnConnectUsb">USB verbinden</button>
+          <button id="btnConnectBt">Bluetooth verbinden</button>
+          <button id="btnDisconnect">Trennen</button>
         </div>
+        <label class="lbl" for="btPort">Bluetooth-Brücke</label>
+        <input id="btPort" placeholder="/dev/rfcomm0 oder FLIPPER_BT_PORT">
+        <div id="permFix" class="perm hidden">
+          <p>Linux verweigert den Zugriff auf den USB-Port.</p>
+          <code id="permCmd">sudo usermod -aG dialout $USER</code>
+          <button id="btnCopyPerm">Befehl kopieren</button>
+        </div>
+        <dl class="kv" id="deviceInfo"></dl>
+        <h2>CLI-Konsole</h2>
+        <div class="row">
+          <input id="cliInput" placeholder="device_info" spellcheck="false">
+          <button id="cliRun">Senden</button>
+        </div>
+        <pre class="console" id="cliOut">Bereit.</pre>
       </div>
-
       <div class="stack">
-        <div class="panel">
-          <div class="panel-head"><span>Gerätestatus</span><button class="ghost" id="refreshStatus">Aktualisieren</button></div>
-          <dl class="kv" id="statusKv"></dl>
+        <div class="glass panel">
+          <h2>IR-Fernbedienung</h2>
+          <p class="muted">Blaupunkt TV. Die Tasten senden über das verbundene Gerät, sonst über die App-Vorschau.</p>
+          <div class="remote" id="irRemote"></div>
         </div>
-        <div class="panel">
-          <div class="panel-head"><span>CLI</span><span class="muted">echte Flipper-CLI-Syntax</span></div>
-          <div class="cli-row">
-            <span class="prompt">&gt;:</span>
-            <input id="cliInput" placeholder="device_info" autocomplete="off" spellcheck="false">
-            <button id="cliRun">Senden</button>
-          </div>
-          <pre class="console" id="cliOut">Bereit.</pre>
-        </div>
-      </div>
-
-      <div class="panel log-panel">
-        <div class="panel-head"><span>Signal- &amp; Ereignislog</span><span class="muted" id="logCount"></span></div>
-        <div class="log" id="eventLog"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= FAP STUDIO ================= -->
-  <section class="tab" id="tab-fap">
-    <div class="grid-fap">
-      <div class="panel">
-        <div class="panel-head"><span>Idee</span></div>
-        <label class="lbl">Vorlage</label>
-        <div class="tpl-grid" id="tplGrid">
-          <button data-tpl="gui" class="tpl active"><b>Custom GUI App</b><span>Zähler, Canvas, Tasten</span></button>
-          <button data-tpl="ir_remote" class="tpl"><b>IR Remote Blaster</b><span>Blaupunkt-TV-Codes</span></button>
-          <button data-tpl="nfc" class="tpl"><b>NFC Inspector</b><span>UID lesen (ISO14443-3A)</span></button>
-          <button data-tpl="esp32_uart" class="tpl"><b>ESP32 UART Tool</b><span>UART-Konsole 115200</span></button>
-          <button data-tpl="gpio" class="tpl"><b>GPIO Tool</b><span>Pins schalten</span></button>
-        </div>
-        <label class="lbl" for="appName">App-Name oder Prompt</label>
-        <input id="appName" placeholder="z. B. Blaupunkt Fernbedienung">
-        <button class="primary wide" id="btnScaffold">Vorlage erzeugen</button>
-        <div class="divider"></div>
-        <label class="lbl" for="vibePrompt">Fullstack-Vibecoder</label>
-        <textarea id="vibePrompt" rows="4" placeholder="z. B. Blaupunkt IR Fernbedienung mit Menü und companion Web-Dashboard"></textarea>
-        <button class="primary wide" id="btnVibe">Mit KI coden</button>
-        <div class="chat-log" id="vibeChat"></div>
-        <div class="filetree" id="fileTree"></div>
-
-        <div class="divider"></div>
-        <div class="actions-col">
-          <button id="btnRunVm">▶ In Flipper-VM starten</button>
-          <button id="btnBuild">Bauen (ufbt)</button>
-          <button id="btnDeploy">Deploy &amp; Start</button>
-        </div>
-        <pre class="console small" id="buildOut">Noch kein Build.</pre>
-      </div>
-
-      <div class="panel editor-panel">
-        <div class="panel-head">
-          <div class="filetabs">
-            <button class="ftab active" data-file="main.c">main.c</button>
-            <button class="ftab" data-file="application.fam">application.fam</button>
-          </div>
-          <span class="muted" id="editorMeta">Kein Projekt</span>
-        </div>
-        <div class="editor-wrap">
-          <pre class="gutter" id="gutter">1</pre>
-          <textarea id="editor" spellcheck="false" placeholder="// Wähle eine Vorlage und klicke „Code generieren“."></textarea>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><span>Vorschau</span><span class="pill" id="previewState">VM</span></div>
-        <div class="oled-bezel small-oled"><canvas id="oledPreview" width="128" height="64"></canvas></div>
-        <div class="mini-controls">
-          <button data-key="up">▲</button><button data-key="down">▼</button>
-          <button data-key="left">◀</button><button data-key="right">▶</button>
-          <button data-key="ok">OK</button><button data-key="back">Back</button>
-        </div>
-        <div class="muted note" id="runtimeNote">Die VM-Sandbox führt die Canvas-Zeichenbefehle und die Tastenlogik deines Codes aus. Das ist eine Vorschau, keine vollständige C-Kompilierung.</div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ================= MODULES ================= -->
-  <section class="tab" id="tab-modules">
-    <div class="mod-nav" id="modNav">
-      <button data-mod="ir" class="active">IR Blaster</button>
-      <button data-mod="radio">NFC / RFID / Sub-GHz</button>
-      <button data-mod="esp">ESP32 Wi-Fi Devboard</button>
-      <button data-mod="sd">SD-Karte</button>
-      <button data-mod="fw">Firmware</button>
-    </div>
-
-    <div class="mod active" id="mod-ir">
-      <div class="grid-2">
-        <div class="panel">
-          <div class="panel-head"><span>Blaupunkt TV</span><span class="muted">/ext/infrared/Blaupunkt_TV.ir</span></div>
-          <div class="remote" id="remote"></div>
+        <div class="glass panel">
+          <h2>SD-Karte</h2>
           <div class="row">
-            <button id="btnIrRx">IR empfangen / lernen</button>
-            <button id="btnIrPreset">Blaupunkt-Preset installieren</button>
+            <input id="sdPath" value="/ext">
+            <button id="btnSd">Öffnen</button>
           </div>
+          <div class="sd" id="sdList"></div>
+          <pre class="console" id="sdOut"></pre>
         </div>
-        <div class="panel">
-          <div class="panel-head"><span>Manuell senden</span></div>
-          <div class="form-grid">
-            <label>Protokoll<select id="irProto"><option>NEC</option><option>NECext</option><option>NEC42</option><option>Samsung32</option><option>RC6</option><option>RC5</option><option>SIRC</option></select></label>
-            <label>Adresse (hex)<input id="irAddr" value="7F00"></label>
-            <label>Kommando (hex)<input id="irCmd" value="F50A"></label>
-          </div>
-          <button class="primary" id="btnIrManual">Senden</button>
-          <pre class="console" id="irOut">Bereit.</pre>
-        </div>
-      </div>
-    </div>
-
-    <div class="mod" id="mod-radio">
-      <div class="grid-3">
-        <div class="panel">
-          <div class="panel-head"><span>NFC</span></div>
-          <div class="row"><button id="btnNfcRead">Karte lesen</button><button id="btnNfcSave">Lesen &amp; speichern</button></div>
-          <label class="lbl">Datei für Emulation</label>
-          <input id="nfcFile" placeholder="/ext/nfc/karte.nfc">
-          <button id="btnNfcEmu">Emulieren</button>
-          <pre class="console" id="nfcOut">Bereit.</pre>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span>125 kHz RFID</span></div>
-          <button id="btnRfid">RFID lesen</button>
-          <pre class="console" id="rfidOut">Bereit.</pre>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span>Sub-GHz</span></div>
-          <label class="lbl">Frequenz (Hz)</label>
-          <select id="subFreq"><option value="433920000">433.92 MHz</option><option value="868350000">868.35 MHz</option><option value="315000000">315.00 MHz</option></select>
-          <div class="row"><button id="btnSubScan">Empfangen</button></div>
-          <div class="divider"></div>
-          <label class="lbl">Senden: Key (3 Byte hex)</label>
-          <input id="subKey" placeholder="1A2B3C">
-          <label class="check"><input type="checkbox" id="subLegal"> Ich sende nur auf erlaubten Frequenzen und nur an eigene Geräte.</label>
-          <button id="btnSubTx">Senden</button>
-          <pre class="console" id="subOut">Bereit.</pre>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><span>BadUSB-Skript auf SD speichern</span><span class="muted">wird nicht automatisch ausgeführt</span></div>
-        <div class="row"><input id="badName" placeholder="dateiname" value="demo"><button id="btnBad">Nach /ext/badusb speichern</button></div>
-        <textarea id="badScript" class="code-area" rows="4" placeholder="REM Nur für eigene Geräte"></textarea>
-      </div>
-    </div>
-
-    <div class="mod" id="mod-esp">
-      <div class="grid-2">
-        <div class="panel">
-          <div class="panel-head"><span>Flash-Assistent</span></div>
-          <div class="form-grid">
-            <label>Firmware<select id="espFw"><option value="marauder">ESP32 Marauder</option><option value="blackmagic">Blackmagic / FlipperHTTP</option></select></label>
-            <label>Port<input id="espPort" value="/dev/ttyUSB0"></label>
-          </div>
-          <div class="row"><button class="primary" id="btnEspPlan">Plan erstellen</button><button id="btnEspRelease">+ Release-Infos laden</button></div>
-          <pre class="console" id="espOut">Wähle eine Firmware.</pre>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span>UART-Konsole</span><span class="muted">VM: simuliert</span></div>
-          <pre class="console tall" id="uartOut"></pre>
-          <div class="cli-row"><span class="prompt">esp&gt;</span><input id="uartInput" placeholder="help" autocomplete="off"><button id="btnUart">Senden</button></div>
-        </div>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><span>GPIO</span></div>
-        <div class="gpio-grid" id="gpioGrid"></div>
-      </div>
-    </div>
-
-    <div class="mod" id="mod-sd">
-      <div class="grid-sd">
-        <div class="panel">
-          <div class="panel-head"><span id="sdPath">/ext</span><button class="ghost" id="sdUp">⬆ Hoch</button></div>
-          <div class="filelist" id="sdList"></div>
-          <div class="row"><input id="sdNewName" placeholder="neuer_ordner oder datei.txt"><button id="sdMkdir">Ordner</button><button id="sdNewFile">Datei</button></div>
-        </div>
-        <div class="panel">
-          <div class="panel-head"><span id="sdFileName">Keine Datei</span><div class="row tight"><button id="sdSave">Speichern</button><button class="danger" id="sdDelete">Löschen</button></div></div>
-          <textarea id="sdContent" class="code-area" rows="20" spellcheck="false"></textarea>
-        </div>
-      </div>
-    </div>
-
-    <div class="mod" id="mod-fw">
-      <div class="panel">
-        <div class="panel-head"><span>Firmware-Releases</span><span class="muted">Official · Momentum · Unleashed</span></div>
-        <div class="row"><button class="primary" id="btnFw">Releases prüfen</button><button id="btnFwDl">SD-Paket herunterladen (Official)</button></div>
-        <pre class="console tall" id="fwOut">Noch nicht geprüft.</pre>
       </div>
     </div>
   </section>
 
-  <!-- ================= MCP ================= -->
-
-  <section class="tab" id="tab-providers">
-    <div class="panel">
-      <div class="panel-head"><span>AI Providers &amp; Abos</span><span class="muted" id="provActive">Aktiver Anbieter: –</span></div>
-      <p class="muted">API-Schlüssel werden nur lokal in <code>~/.config/flipper-zero-studio/providers.json</code> gespeichert (Rechte 0600) und hier maskiert angezeigt. Alternativ gelten die Umgebungsvariablen. Installierte Abo-CLIs (OpenCode, Claude Code, Codex, Grok) werden automatisch erkannt.</p>
-      <div id="provList" class="prov-list"></div>
-    </div>
-  </section>
-
-  <section class="tab" id="tab-mcp">
-    <div class="grid-2">
-      <div class="panel">
-        <div class="panel-head"><span>MCP-Konfiguration</span></div>
-        <div class="filetabs" id="cfgTabs">
-          <button class="ftab active" data-cfg="grok_build">Grok Build</button>
-          <button class="ftab" data-cfg="claude_code">Claude Code</button>
-          <button class="ftab" data-cfg="cursor">Cursor</button>
+  <section class="view" id="view-code">
+    <div class="code-layout">
+      <aside class="glass panel">
+        <h2>Dateien</h2>
+        <div id="fileTree" class="filetree"></div>
+        <a id="btnExportCode" class="btnlink" href="#">ZIP laden</a>
+      </aside>
+      <div class="glass panel editor-panel">
+        <div class="row between">
+          <strong id="editorName">main.c</strong>
+          <button class="primary" id="btnSavePreview">Speichern &amp; Vorschau aktualisieren</button>
+        </div>
+        <textarea id="editor" spellcheck="false"></textarea>
+      </div>
+      <aside class="glass panel">
+        <h2>MCP</h2>
+        <div class="row" id="cfgTabs">
+          <button data-cfg="grok_build" class="active">Grok Build</button>
+          <button data-cfg="claude_code">Claude Code</button>
+          <button data-cfg="cursor">Cursor</button>
         </div>
         <pre class="console tall" id="cfgOut"></pre>
         <button id="btnCopyCfg">Konfiguration kopieren</button>
-        <p class="muted note" id="cfgCmd"></p>
-      </div>
-      <div class="panel">
-        <div class="panel-head"><span>MCP-Tool-Tester</span><span class="muted" id="toolCount"></span></div>
-        <select id="toolSelect" size="8"></select>
-        <p class="muted" id="toolDesc"></p>
-        <textarea id="toolArgs" class="code-area" rows="5" spellcheck="false">{}</textarea>
-        <button class="primary" id="btnToolRun">Tool ausführen</button>
-        <pre class="console tall" id="toolOut">Bereit.</pre>
-      </div>
+      </aside>
     </div>
   </section>
 </main>
 
+<div class="drawer hidden" id="companionDrawer">
+  <div class="drawer-head"><strong>Companion</strong><button id="btnCompanionClose">Schließen</button></div>
+  <iframe id="companionFrame" title="Companion"></iframe>
+</div>
+
+<div class="modal hidden" id="providerModal" role="dialog" aria-modal="true">
+  <div class="modal-card glass">
+    <div class="row between"><h2>KI-Anbieter</h2><button id="btnProviderClose">Schließen</button></div>
+    <p class="muted" id="provActive">Aktiver Anbieter: keiner</p>
+    <div id="provList" class="prov-list"></div>
+  </div>
+</div>
+
+<div class="modal hidden" id="connectModal" role="dialog" aria-modal="true">
+  <div class="modal-card glass">
+    <div class="row between"><h2>Gerät verbinden</h2><button id="btnConnectClose">Schließen</button></div>
+    <p id="connectState" class="muted">Nicht verbunden</p>
+    <div id="portList" class="port-list"></div>
+    <div class="row">
+      <button class="primary" id="btnModalUsb">USB verbinden</button>
+      <button id="btnModalBt">Bluetooth verbinden</button>
+      <button id="btnModalScan">Erneut suchen</button>
+    </div>
+    <div id="modalPerm" class="perm hidden">
+      <p>Permission denied: Der Benutzer darf den seriellen Port nicht öffnen.</p>
+      <code id="modalPermCmd">sudo usermod -aG dialout $USER</code>
+      <button id="btnCopyModalPerm">Befehl kopieren</button>
+    </div>
+    <p class="muted">Bluetooth am Flipper ist BLE. Eine serielle Brücke muss als Port erreichbar sein.</p>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
-<script src="/static/app.js"></script>
-<script src="/static/studio.js"></script>
+<script src="/static/masterclass.js"></script>
 </body>
 </html>
