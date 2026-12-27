@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flipper Zero Studio</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 64 40" aria-hidden="true">
+      <path d="M4 26 C10 14, 26 8, 40 12 C48 14, 54 18, 60 16 C56 22, 52 24, 50 28 C44 34, 30 36, 20 32 C14 30, 8 30, 4 26 Z" fill="#ff8200"/>
+      <path d="M30 12 C32 4, 40 2, 44 6 C40 8, 38 10, 37 13 Z" fill="#ff8200"/>
+      <circle cx="47" cy="19" r="1.8" fill="#0b0d10"/>
+      <path d="M50 24 C53 25, 56 24, 58 22" stroke="#0b0d10" stroke-width="1.2" fill="none"/>
+    </svg>
+    <div>
+      <div class="brand-title">Flipper Zero Studio</div>
+      <div class="brand-sub">Vibecoding · MCP · VM-Sandbox</div>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="sandbox" class="active">Sandbox</button>
+    <button data-tab="fap">FAP Studio</button>
+    <button data-tab="modules">Module</button>
+    <button data-tab="mcp">MCP &amp; Skill</button>
+  </nav>
+  <div class="modes" id="modes">
+    <button data-mode="sandbox">VM Sandbox</button>
+    <button data-mode="usb">USB Serial</button>
+    <button data-mode="bluetooth">Bluetooth</button>
+  </div>
+</header>
+
+<main>
+  <!-- ================= SANDBOX ================= -->
+  <section class="tab active" id="tab-sandbox">
+    <div class="grid-sandbox">
+      <div class="panel device-panel">
+        <div class="panel-head"><span>Flipper-VM Sandbox</span><span class="pill" id="screenName">desktop</span></div>
+        <div class="device">
+          <div class="device-top"><span class="led" id="led"></span><span>FLIPPER ZERO</span><span class="device-mode" id="deviceMode">VM-SANDBOX</span></div>
+          <div class="oled-bezel">
+            <canvas id="oled" width="128" height="64" aria-label="Flipper OLED 128x64"></canvas>
+          </div>
+          <div class="controls">
+            <div class="dpad">
+              <button class="dbtn up" data-key="up" title="Hoch">▲</button>
+              <button class="dbtn left" data-key="left" title="Links">◀</button>
+              <button class="dbtn ok" data-key="ok" title="OK">OK</button>
+              <button class="dbtn right" data-key="right" title="Rechts">▶</button>
+              <button class="dbtn down" data-key="down" title="Runter">▼</button>
+            </div>
+            <button class="backbtn" data-key="back" title="Zurück">↩ Back</button>
+          </div>
+          <div class="hint">Tastatur: Pfeiltasten · Enter = OK · Esc = Back</div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="panel">
+          <div class="panel-head"><span>Gerätestatus</span><button class="ghost" id="refreshStatus">Aktualisieren</button></div>
+          <dl class="kv" id="statusKv"></dl>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span>CLI</span><span class="muted">echte Flipper-CLI-Syntax</span></div>
+          <div class="cli-row">
+            <span class="prompt">&gt;:</span>
+            <input id="cliInput" placeholder="device_info" autocomplete="off" spellcheck="false">
+            <button id="cliRun">Senden</button>
+          </div>
+          <pre class="console" id="cliOut">Bereit.</pre>
+        </div>
+      </div>
+
+      <div class="panel log-panel">
+        <div class="panel-head"><span>Signal- &amp; Ereignislog</span><span class="muted" id="logCount"></span></div>
+        <div class="log" id="eventLog"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= FAP STUDIO ================= -->
+  <section class="tab" id="tab-fap">
+    <div class="grid-fap">
+      <div class="panel">
+        <div class="panel-head"><span>Idee</span></div>
+        <label class="lbl">Vorlage</label>
+        <div class="tpl-grid" id="tplGrid">
+          <button data-tpl="gui" class="tpl active"><b>Custom GUI App</b><span>Zähler, Canvas, Tasten</span></button>
+          <button data-tpl="ir_remote" class="tpl"><b>IR Remote Blaster</b><span>Blaupunkt-TV-Codes</span></button>
+          <button data-tpl="nfc" class="tpl"><b>NFC Inspector</b><span>UID lesen (ISO14443-3A)</span></button>
+          <button data-tpl="esp32_uart" class="tpl"><b>ESP32 UART Tool</b><span>UART-Konsole 115200</span></button>
+          <button data-tpl="gpio" class="tpl"><b>GPIO Tool</b><span>Pins schalten</span></button>
+        </div>
+        <label class="lbl" for="appName">App-Name oder Prompt</label>
+        <input id="appName" placeholder="z. B. Blaupunkt Fernbedienung">
+        <button class="primary wide" id="btnScaffold">Code generieren</button>
+        <div class="divider"></div>
+        <div class="actions-col">
+          <button id="btnRunVm">▶ In Flipper-VM starten</button>
+          <button id="btnBuild">Bauen (ufbt)</button>
+          <button id="btnDeploy">Deploy &amp; Start</button>
+        </div>
+        <pre class="console small" id="buildOut">Noch kein Build.</pre>
+      </div>
+
+      <div class="panel editor-panel">
+        <div class="panel-head">
+          <div class="filetabs">
+            <button class="ftab active" data-file="main.c">main.c</button>
+            <button class="ftab" data-file="application.fam">application.fam</button>
+          </div>
+          <span class="muted" id="editorMeta">Kein Projekt</span>
+        </div>
+        <div class="editor-wrap">
+          <pre class="gutter" id="gutter">1</pre>
+          <textarea id="editor" spellcheck="false" placeholder="// Wähle eine Vorlage und klicke „Code generieren“."></textarea>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><span>Vorschau</span><span class="pill" id="previewState">VM</span></div>
+        <div class="oled-bezel small-oled"><canvas id="oledPreview" width="128" height="64"></canvas></div>
+        <div class="mini-controls">
+          <button data-key="up">▲</button><button data-key="down">▼</button>
+          <button data-key="left">◀</button><button data-key="right">▶</button>
+          <button data-key="ok">OK</button><button data-key="back">Back</button>
+        </div>
+        <div class="muted note" id="runtimeNote">Die VM-Sandbox führt die Canvas-Zeichenbefehle und die Tastenlogik deines Codes aus. Das ist eine Vorschau, keine vollständige C-Kompilierung.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MODULES ================= -->
+  <section class="tab" id="tab-modules">
+    <div class="mod-nav" id="modNav">
+      <button data-mod="ir" class="active">IR Blaster</button>
+      <button data-mod="radio">NFC / RFID / Sub-GHz</button>
+      <button data-mod="esp">ESP32 Wi-Fi Devboard</button>
+      <button data-mod="sd">SD-Karte</button>
+      <button data-mod="fw">Firmware</button>
+    </div>
+
+    <div class="mod active" id="mod-ir">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head"><span>Blaupunkt TV</span><span class="muted">/ext/infrared/Blaupunkt_TV.ir</span></div>
+          <div class="remote" id="remote"></div>
+          <div class="row">
+            <button id="btnIrRx">IR empfangen / lernen</button>
+            <button id="btnIrPreset">Blaupunkt-Preset installieren</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span>Manuell senden</span></div>
+          <div class="form-grid">
+            <label>Protokoll<select id="irProto"><option>NEC</option><option>NECext</option><option>NEC42</option><option>Samsung32</option><option>RC6</option><option>RC5</option><option>SIRC</option></select></label>
+            <label>Adresse (hex)<input id="irAddr" value="7F00"></label>
+            <label>Kommando (hex)<input id="irCmd" value="F50A"></label>
+          </div>
+          <button class="primary" id="btnIrManual">Senden</button>
+          <pre class="console" id="irOut">Bereit.</pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="mod" id="mod-radio">
+      <div class="grid-3">
+        <div class="panel">
+          <div class="panel-head"><span>NFC</span></div>
+          <div class="row"><button id="btnNfcRead">Karte lesen</button><button id="btnNfcSave">Lesen &amp; speichern</button></div>
+          <label class="lbl">Datei für Emulation</label>
+          <input id="nfcFile" placeholder="/ext/nfc/karte.nfc">
+          <button id="btnNfcEmu">Emulieren</button>
+          <pre class="console" id="nfcOut">Bereit.</pre>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span>125 kHz RFID</span></div>
+          <button id="btnRfid">RFID lesen</button>
+          <pre class="console" id="rfidOut">Bereit.</pre>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span>Sub-GHz</span></div>
+          <label class="lbl">Frequenz (Hz)</label>
+          <select id="subFreq"><option value="433920000">433.92 MHz</option><option value="868350000">868.35 MHz</option><option value="315000000">315.00 MHz</option></select>
+          <div class="row"><button id="btnSubScan">Empfangen</button></div>
+          <div class="divider"></div>
+          <label class="lbl">Senden: Key (3 Byte hex)</label>
+          <input id="subKey" placeholder="1A2B3C">
+          <label class="check"><input type="checkbox" id="subLegal"> Ich sende nur auf erlaubten Frequenzen und nur an eigene Geräte.</label>
+          <button id="btnSubTx">Senden</button>
+          <pre class="console" id="subOut">Bereit.</pre>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span>BadUSB-Skript auf SD speichern</span><span class="muted">wird nicht automatisch ausgeführt</span></div>
+        <div class="row"><input id="badName" placeholder="dateiname" value="demo"><button id="btnBad">Nach /ext/badusb speichern</button></div>
+        <textarea id="badScript" class="code-area" rows="4" placeholder="REM Nur für eigene Geräte"></textarea>
+      </div>
+    </div>
+
+    <div class="mod" id="mod-esp">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head"><span>Flash-Assistent</span></div>
+          <div class="form-grid">
+            <label>Firmware<select id="espFw"><option value="marauder">ESP32 Marauder</option><option value="blackmagic">Blackmagic / FlipperHTTP</option></select></label>
+            <label>Port<input id="espPort" value="/dev/ttyUSB0"></label>
+          </div>
+          <div class="row"><button class="primary" id="btnEspPlan">Plan erstellen</button><button id="btnEspRelease">+ Release-Infos laden</button></div>
+          <pre class="console" id="espOut">Wähle eine Firmware.</pre>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span>UART-Konsole</span><span class="muted">VM: simuliert</span></div>
+          <pre class="console tall" id="uartOut"></pre>
+          <div class="cli-row"><span class="prompt">esp&gt;</span><input id="uartInput" placeholder="help" autocomplete="off"><button id="btnUart">Senden</button></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span>GPIO</span></div>
+        <div class="gpio-grid" id="gpioGrid"></div>
+      </div>
+    </div>
+
+    <div class="mod" id="mod-sd">
+      <div class="grid-sd">
+        <div class="panel">
+          <div class="panel-head"><span id="sdPath">/ext</span><button class="ghost" id="sdUp">⬆ Hoch</button></div>
+          <div class="filelist" id="sdList"></div>
+          <div class="row"><input id="sdNewName" placeholder="neuer_ordner oder datei.txt"><button id="sdMkdir">Ordner</button><button id="sdNewFile">Datei</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span id="sdFileName">Keine Datei</span><div class="row tight"><button id="sdSave">Speichern</button><button class="danger" id="sdDelete">Löschen</button></div></div>
+          <textarea id="sdContent" class="code-area" rows="20" spellcheck="false"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="mod" id="mod-fw">
+      <div class="panel">
+        <div class="panel-head"><span>Firmware-Releases</span><span class="muted">Official · Momentum · Unleashed</span></div>
+        <div class="row"><button class="primary" id="btnFw">Releases prüfen</button><button id="btnFwDl">SD-Paket herunterladen (Official)</button></div>
+        <pre class="console tall" id="fwOut">Noch nicht geprüft.</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MCP ================= -->
+  <section class="tab" id="tab-mcp">
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><span>MCP-Konfiguration</span></div>
+        <div class="filetabs" id="cfgTabs">
+          <button class="ftab active" data-cfg="grok_build">Grok Build</button>
+          <button class="ftab" data-cfg="claude_code">Claude Code</button>
+          <button class="ftab" data-cfg="cursor">Cursor</button>
+        </div>
+        <pre class="console tall" id="cfgOut"></pre>
+        <button id="btnCopyCfg">Konfiguration kopieren</button>
+        <p class="muted note" id="cfgCmd"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span>MCP-Tool-Tester</span><span class="muted" id="toolCount"></span></div>
+        <select id="toolSelect" size="8"></select>
+        <p class="muted" id="toolDesc"></p>
+        <textarea id="toolArgs" class="code-area" rows="5" spellcheck="false">{}</textarea>
+        <button class="primary" id="btnToolRun">Tool ausführen</button>
+        <pre class="console tall" id="toolOut">Bereit.</pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,209 @@
+"""Model Context Protocol (MCP) Server für den Flipper Zero.
+
+- Transport: JSON-RPC 2.0 über stdio (newline-delimited), ohne externe SDK-Abhängigkeit.
+- Optional: HTTP-Endpunkt POST /mcp (im Web-UI-Server auf Port 7337).
+- Falls das Paket 'mcp' installiert ist, funktioniert der stdio-Server trotzdem,
+  weil er das Protokoll direkt spricht.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+from typing import Any, Callable
+
+from . import actions
+from . import __version__
+
+PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
+
+
+def _schema(props: dict, required: list[str] | None = None) -> dict:
+    return {"type": "object", "properties": props, "required": required or []}
+
+
+S = {"type": "string"}
+I = {"type": "integer"}
+N = {"type": "number"}
+B = {"type": "boolean"}
+
+TOOLS: list[dict] = [
+    {"name": "flipper_status", "description": "Status: aktiver Modus (USB / BT / VM-SANDBOX), erkannte Ports /dev/ttyACM* und /dev/rfcomm*, Geräteinfo.",
+     "inputSchema": _schema({})},
+    {"name": "flipper_connect", "description": "Verbindungsmodus wählen: auto (echte Hardware bevorzugt, sonst VM-Sandbox), usb, bluetooth, sandbox.",
+     "inputSchema": _schema({"mode": {"type": "string", "enum": ["auto", "usb", "bluetooth", "sandbox"]}, "port": {**S, "description": "Optionaler serieller Port"}}, [])},
+    {"name": "flipper_cli", "description": "Führt einen rohen Flipper-CLI-Befehl aus (z. B. 'device_info', 'storage list /ext', 'loader list').",
+     "inputSchema": _schema({"command": S, "timeout": N}, ["command"])},
+    {"name": "flipper_storage_list", "description": "Listet Dateien/Ordner auf der SD-Karte (z. B. /ext).",
+     "inputSchema": _schema({"path": S})},
+    {"name": "flipper_storage_read", "description": "Liest eine Datei von der SD-Karte (Text oder Base64 bei Binärdaten).",
+     "inputSchema": _schema({"path": S}, ["path"])},
+    {"name": "flipper_storage_write", "description": "Schreibt eine Datei auf die SD-Karte (Text 'content' oder 'base64_content').",
+     "inputSchema": _schema({"path": S, "content": S, "base64_content": S}, ["path"])},
+    {"name": "flipper_storage_delete", "description": "Löscht eine Datei oder einen Ordner auf der SD-Karte.",
+     "inputSchema": _schema({"path": S, "recursive": B}, ["path"])},
+    {"name": "flipper_storage_mkdir", "description": "Legt einen Ordner auf der SD-Karte an.",
+     "inputSchema": _schema({"path": S}, ["path"])},
+    {"name": "flipper_ir_send", "description": "Sendet ein IR-Signal: protocol+address+command (hex) ODER file (.ir) + signal (Name, z. B. 'Power').",
+     "inputSchema": _schema({"protocol": S, "address": S, "command": S, "file": S, "signal": S})},
+    {"name": "flipper_ir_receive", "description": "Empfängt/lernt IR-Signale für einige Sekunden ('ir rx').",
+     "inputSchema": _schema({"seconds": N})},
+    {"name": "flipper_ir_install_preset", "description": "Installiert ein IR-Preset nach /ext/infrared/. Standard: blaupunkt_tv. Alternativ eigene .ir-Datei über 'content'.",
+     "inputSchema": _schema({"preset": S, "content": S, "filename": S})},
+    {"name": "flipper_ir_list_signals", "description": "Listet die Signale einer .ir-Datei auf der SD-Karte.",
+     "inputSchema": _schema({"file": S})},
+    {"name": "flipper_nfc_read", "description": "Liest/scannt eine NFC-Karte. Optional unter /ext/nfc/<save_as>.nfc speichern.",
+     "inputSchema": _schema({"save_as": S, "timeout_ms": I})},
+    {"name": "flipper_nfc_write_file", "description": "Speichert eine .nfc-Datei auf der SD-Karte (/ext/nfc/).",
+     "inputSchema": _schema({"filename": S, "content": S}, ["filename", "content"])},
+    {"name": "flipper_nfc_emulate", "description": "Emuliert eine .nfc-Datei von der SD-Karte.",
+     "inputSchema": _schema({"file": S, "seconds": N}, ["file"])},
+    {"name": "flipper_rfid_read", "description": "Liest eine 125-kHz-RFID-Karte.",
+     "inputSchema": _schema({"seconds": N})},
+    {"name": "flipper_subghz_scan", "description": "Empfängt Sub-GHz-Signale auf einer Frequenz in Hz (Standard 433920000).",
+     "inputSchema": _schema({"frequency": I, "seconds": N})},
+    {"name": "flipper_subghz_tx", "description": "Sendet ein Sub-GHz-Signal (key = 3 Byte hex oder .sub-Datei). Nur mit confirm_legal=true; regionale Frequenzregeln beachten.",
+     "inputSchema": _schema({"key": S, "frequency": I, "te": I, "repeat": I, "file": S, "confirm_legal": B})},
+    {"name": "flipper_badusb_deploy", "description": "Schreibt ein DuckyScript nach /ext/badusb/. Wird nicht automatisch ausgeführt.",
+     "inputSchema": _schema({"filename": S, "script": S}, ["filename", "script"])},
+    {"name": "flipper_gpio_control", "description": "GPIO: action=mode|set|read|power5v, pin z. B. PA7, value 0/1.",
+     "inputSchema": _schema({"action": {"type": "string", "enum": ["mode", "set", "read", "power5v"]}, "pin": S, "value": I}, ["action"])},
+    {"name": "flipper_esp32_flash_plan", "description": "Erzeugt einen Flash-Plan (esptool-Befehle) für das ESP32 Wi-Fi Devboard (marauder|blackmagic) und Hinweise zur UART-Brücke. Flasht nichts.",
+     "inputSchema": _schema({"firmware": S, "port": S, "fetch_release": B})},
+    {"name": "flipper_esp32_uart", "description": "Sendet Text an das ESP32-Devboard über die UART-Konsole (in der VM-Sandbox simuliert).",
+     "inputSchema": _schema({"text": S})},
+    {"name": "flipper_app_scaffold", "description": "Erzeugt ein Flipper-Zero-FAP-Projekt (application.fam + main.c). template: gui|ir_remote|nfc|esp32_uart|gpio oder automatisch aus 'prompt'.",
+     "inputSchema": _schema({"name": S, "template": S, "prompt": S}, ["name"])},
+    {"name": "flipper_app_build", "description": "Baut ein FAP-Projekt mit ufbt (falls installiert), sonst Validierung + Vorbereitung für die VM-Sandbox.",
+     "inputSchema": _schema({"appid": S, "source": {**S, "description": "Optional: geänderter main.c Inhalt"}}, ["appid"])},
+    {"name": "flipper_app_run_sandbox", "description": "Startet eine App in der Flipper-VM-Sandbox und gibt den 128x64-Bildschirm zurück.",
+     "inputSchema": _schema({"appid": S, "source": S}, ["appid"])},
+    {"name": "flipper_app_deploy_and_run", "description": "Lädt die App auf die SD (/ext/apps/<Kategorie>/) und startet sie (Hardware: loader open; Sandbox: VM-Runtime).",
+     "inputSchema": _schema({"appid": S, "category": S, "run": B}, ["appid"])},
+    {"name": "flipper_firmware_check", "description": "Prüft aktuelle Firmware-Releases (official|momentum|unleashed|all). download=true lädt das SD-Update-Paket lokal herunter, installiert aber nichts.",
+     "inputSchema": _schema({"channel": S, "download": B})},
+    {"name": "flipper_screen_and_input", "description": "Liest den Bildschirm (Sandbox: 128x64 Braille-Spiegel) und sendet optional eine Taste: up, down, left, right, ok, back.",
+     "inputSchema": _schema({"button": {"type": "string", "enum": ["up", "down", "left", "right", "ok", "back"]}, "kind": {"type": "string", "enum": ["short", "long"]}})},
+    {"name": "flipper_event_log", "description": "Ereignis- und Signal-Log (IR, NFC, Sub-GHz, GPIO, ESP32, Apps).",
+     "inputSchema": _schema({"limit": I})},
+]
+
+HANDLERS: dict[str, Callable[..., Any]] = {
+    "flipper_status": actions.status,
+    "flipper_connect": actions.connect,
+    "flipper_cli": actions.cli,
+    "flipper_storage_list": actions.storage_list,
+    "flipper_storage_read": actions.storage_read,
+    "flipper_storage_write": actions.storage_write,
+    "flipper_storage_delete": actions.storage_delete,
+    "flipper_storage_mkdir": actions.storage_mkdir,
+    "flipper_ir_send": actions.ir_send,
+    "flipper_ir_receive": actions.ir_receive,
+    "flipper_ir_install_preset": actions.ir_install_preset,
+    "flipper_ir_list_signals": actions.ir_list_signals,
+    "flipper_nfc_read": actions.nfc_read,
+    "flipper_nfc_write_file": actions.nfc_write_file,
+    "flipper_nfc_emulate": actions.nfc_emulate,
+    "flipper_rfid_read": actions.rfid_read,
+    "flipper_subghz_scan": actions.subghz_scan,
+    "flipper_subghz_tx": actions.subghz_tx,
+    "flipper_badusb_deploy": actions.badusb_deploy,
+    "flipper_gpio_control": actions.gpio_control,
+    "flipper_esp32_flash_plan": actions.esp32_flash_plan,
+    "flipper_esp32_uart": actions.esp32_uart,
+    "flipper_app_scaffold": actions.app_scaffold,
+    "flipper_app_build": actions.app_build,
+    "flipper_app_run_sandbox": actions.app_run_sandbox,
+    "flipper_app_deploy_and_run": actions.app_deploy_and_run,
+    "flipper_firmware_check": actions.firmware_check,
+    "flipper_screen_and_input": actions.screen_and_input,
+    "flipper_event_log": actions.event_log,
+}
+
+
+def call_tool(name: str, arguments: dict | None) -> dict:
+    if name not in HANDLERS:
+        return {"content": [{"type": "text", "text": f"Unbekanntes Tool: {name}"}], "isError": True}
+    try:
+        result = HANDLERS[name](**(arguments or {}))
+        return {"content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, indent=2)}],
+                "structuredContent": result if isinstance(result, dict) else {"result": result},
+                "isError": False}
+    except TypeError as e:
+        return {"content": [{"type": "text", "text": f"Ungültige Argumente für {name}: {e}"}], "isError": True}
+    except Exception as e:
+        return {"content": [{"type": "text", "text": f"Fehler in {name}: {type(e).__name__}: {e}"}], "isError": True}
+
+
+def handle_message(msg: dict) -> dict | None:
+    """Verarbeitet eine JSON-RPC-Nachricht. Gibt None für Notifications zurück."""
+    mid = msg.get("id")
+    method = msg.get("method")
+    params = msg.get("params") or {}
+    if method is None:
+        return None
+    if mid is None and method.startswith("notifications/"):
+        return None
+
+    def ok(result):
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+    def err(code, message):
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
+
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        version = requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
+        return ok({
+            "protocolVersion": version,
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "flipper-zero-studio", "version": __version__},
+            "instructions": ("Flipper Zero Studio: Werkzeuge für echte Flipper-Hardware (USB/Bluetooth-Serial) "
+                             "und die VM-Sandbox. Das Feld 'mode' in jeder Antwort zeigt, was aktiv war."),
+        })
+    if method == "ping":
+        return ok({})
+    if method == "tools/list":
+        return ok({"tools": TOOLS})
+    if method == "tools/call":
+        name = params.get("name", "")
+        if name not in HANDLERS:
+            return err(-32602, f"Unknown tool: {name}")
+        return ok(call_tool(name, params.get("arguments") or {}))
+    if method in ("resources/list",):
+        return ok({"resources": []})
+    if method in ("prompts/list",):
+        return ok({"prompts": []})
+    if mid is None:
+        return None
+    return err(-32601, f"Method not found: {method}")
+
+
+def serve_stdio() -> None:
+    stdin = sys.stdin
+    stdout = sys.stdout
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}) + "\n")
+            stdout.flush()
+            continue
+        try:
+            if isinstance(msg, list):
+                responses = [r for r in (handle_message(m) for m in msg) if r is not None]
+                if responses:
+                    stdout.write(json.dumps(responses, ensure_ascii=False) + "\n")
+                    stdout.flush()
+                continue
+            resp = handle_message(msg)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            resp = {"jsonrpc": "2.0", "id": msg.get("id") if isinstance(msg, dict) else None,
+                    "error": {"code": -32603, "message": "Internal error"}}
+        if resp is not None:
+            stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            stdout.flush()

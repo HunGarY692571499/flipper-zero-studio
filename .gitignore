@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.tar.gz
+sandbox_sd/
+workspace_apps/
+firmware_downloads/
+screens/
+*.egg-info/
+build/
+dist/
+.env

@@ -1,0 +1,50 @@
+{
+  "grok_build": {
+    "mcpServers": {
+      "flipper-zero": {
+        "command": "/workspace/flipper-zero-studio/.venv/bin/python",
+        "args": [
+          "-m",
+          "flipper_studio",
+          "mcp"
+        ],
+        "env": {
+          "FLIPPER_STUDIO_MODE": "auto"
+        }
+      }
+    }
+  },
+  "claude_code_command": "claude mcp add flipper-zero -- /workspace/flipper-zero-studio/.venv/bin/python -m flipper_studio mcp",
+  "claude_code": {
+    "mcpServers": {
+      "flipper-zero": {
+        "command": "/workspace/flipper-zero-studio/.venv/bin/python",
+        "args": [
+          "-m",
+          "flipper_studio",
+          "mcp"
+        ],
+        "env": {
+          "FLIPPER_STUDIO_MODE": "auto"
+        }
+      }
+    }
+  },
+  "cursor": {
+    "mcpServers": {
+      "flipper-zero": {
+        "command": "/workspace/flipper-zero-studio/.venv/bin/python",
+        "args": [
+          "-m",
+          "flipper_studio",
+          "mcp"
+        ],
+        "env": {
+          "FLIPPER_STUDIO_MODE": "auto"
+        }
+      }
+    }
+  },
+  "http_endpoint": "POST http://127.0.0.1:7337/mcp (JSON-RPC 2.0, wenn 'flipper-studio ui' läuft)",
+  "hinweis": "Modus 'auto' nutzt einen per USB angeschlossenen Flipper, sonst die VM-Sandbox."
+}

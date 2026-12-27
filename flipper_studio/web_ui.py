@@ -1,0 +1,339 @@
+"""Lokaler Web-UI-Server (FastAPI) mit Stratum-inspiriertem Design und Flipper-VM-Sandbox."""
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import actions
+from .manager import get_manager
+from .mcp_server import TOOLS, call_tool, handle_message
+
+STATIC = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(title="Flipper Zero Studio", version="1.0.0")
+
+
+def _err(e: Exception) -> JSONResponse:
+    return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=400)
+
+
+async def _body(request: Request) -> dict:
+    try:
+        data = await request.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/status")
+def api_status():
+    return actions.status()
+
+
+@app.post("/api/connect")
+async def api_connect(request: Request):
+    b = await _body(request)
+    try:
+        return actions.connect(b.get("mode", "auto"), b.get("port"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/screen")
+def api_screen():
+    st = get_manager().sandbox.screen_state()
+    st["active_mode"] = get_manager().active.mode
+    return st
+
+
+@app.post("/api/input")
+async def api_input(request: Request):
+    b = await _body(request)
+    try:
+        get_manager().sandbox.press(b.get("key", "ok"), b.get("kind", "short"))
+        return get_manager().sandbox.screen_state()
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/cli")
+async def api_cli(request: Request):
+    b = await _body(request)
+    try:
+        return actions.cli(b.get("command", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/log")
+def api_log(limit: int = 60):
+    return actions.event_log(limit)
+
+
+# ---- Storage
+@app.get("/api/storage")
+def api_storage(path: str = "/ext"):
+    try:
+        return actions.storage_list(path)
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/storage/read")
+def api_storage_read(path: str):
+    try:
+        return actions.storage_read(path)
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/storage/write")
+async def api_storage_write(request: Request):
+    b = await _body(request)
+    try:
+        return actions.storage_write(b["path"], b.get("content", ""), b.get("base64_content"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/storage/delete")
+async def api_storage_delete(request: Request):
+    b = await _body(request)
+    try:
+        return actions.storage_delete(b["path"], bool(b.get("recursive", True)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/storage/mkdir")
+async def api_storage_mkdir(request: Request):
+    b = await _body(request)
+    try:
+        return actions.storage_mkdir(b["path"])
+    except Exception as e:
+        return _err(e)
+
+
+# ---- IR
+@app.get("/api/ir/signals")
+def api_ir_signals(file: str = "/ext/infrared/Blaupunkt_TV.ir"):
+    try:
+        return actions.ir_list_signals(file)
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/ir/send")
+async def api_ir_send(request: Request):
+    b = await _body(request)
+    try:
+        return actions.ir_send(b.get("protocol"), b.get("address"), b.get("command"), b.get("file"), b.get("signal"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/ir/receive")
+async def api_ir_receive(request: Request):
+    b = await _body(request)
+    try:
+        return actions.ir_receive(float(b.get("seconds", 4)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/ir/preset")
+async def api_ir_preset(request: Request):
+    b = await _body(request)
+    try:
+        return actions.ir_install_preset(b.get("preset", "blaupunkt_tv"), b.get("content"), b.get("filename"))
+    except Exception as e:
+        return _err(e)
+
+
+# ---- NFC / RFID / SubGHz / GPIO / ESP32 / BadUSB
+@app.post("/api/nfc/read")
+async def api_nfc_read(request: Request):
+    b = await _body(request)
+    try:
+        return actions.nfc_read(b.get("save_as"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/nfc/emulate")
+async def api_nfc_emulate(request: Request):
+    b = await _body(request)
+    try:
+        return actions.nfc_emulate(b.get("file", ""), float(b.get("seconds", 3)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/rfid/read")
+async def api_rfid_read(request: Request):
+    b = await _body(request)
+    try:
+        return actions.rfid_read(float(b.get("seconds", 4)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/subghz/scan")
+async def api_subghz_scan(request: Request):
+    b = await _body(request)
+    try:
+        return actions.subghz_scan(int(b.get("frequency", 433920000)), float(b.get("seconds", 4)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/subghz/tx")
+async def api_subghz_tx(request: Request):
+    b = await _body(request)
+    try:
+        return actions.subghz_tx(b.get("key"), int(b.get("frequency", 433920000)), int(b.get("te", 403)),
+                                 int(b.get("repeat", 10)), b.get("file"), bool(b.get("confirm_legal", False)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/badusb/deploy")
+async def api_badusb(request: Request):
+    b = await _body(request)
+    try:
+        return actions.badusb_deploy(b.get("filename", "script"), b.get("script", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/gpio")
+async def api_gpio(request: Request):
+    b = await _body(request)
+    try:
+        return actions.gpio_control(b.get("action", "read"), b.get("pin", "PA7"), b.get("value"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/gpio")
+def api_gpio_state():
+    m = get_manager()
+    return {"gpio": m.sandbox.gpio, "mode": m.active.mode}
+
+
+@app.post("/api/esp32/plan")
+async def api_esp_plan(request: Request):
+    b = await _body(request)
+    try:
+        return actions.esp32_flash_plan(b.get("firmware", "marauder"), b.get("port", "/dev/ttyUSB0"),
+                                        bool(b.get("fetch_release", False)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/esp32/uart")
+async def api_esp_uart(request: Request):
+    b = await _body(request)
+    try:
+        return actions.esp32_uart(b.get("text", ""))
+    except Exception as e:
+        return _err(e)
+
+
+# ---- FAP Studio
+@app.get("/api/fap/templates")
+def api_templates():
+    from .fap_templates import TEMPLATES
+    return {"templates": TEMPLATES}
+
+
+@app.post("/api/fap/scaffold")
+async def api_scaffold(request: Request):
+    b = await _body(request)
+    try:
+        return actions.app_scaffold(b.get("name") or b.get("prompt") or "Vibe App", b.get("template"), b.get("prompt", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/fap/run")
+async def api_fap_run(request: Request):
+    b = await _body(request)
+    try:
+        return actions.app_run_sandbox(b.get("appid", "vibe_app"), b.get("source"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/fap/build")
+async def api_fap_build(request: Request):
+    b = await _body(request)
+    try:
+        return actions.app_build(b.get("appid", "vibe_app"), b.get("source"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/fap/deploy")
+async def api_fap_deploy(request: Request):
+    b = await _body(request)
+    try:
+        if b.get("source"):
+            actions.app_build(b.get("appid", "vibe_app"), b.get("source"))
+        return actions.app_deploy_and_run(b.get("appid", "vibe_app"), b.get("category"), bool(b.get("run", True)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/firmware/check")
+async def api_firmware(request: Request):
+    b = await _body(request)
+    try:
+        return actions.firmware_check(b.get("channel", "all"), bool(b.get("download", False)))
+    except Exception as e:
+        return _err(e)
+
+
+# ---- MCP
+@app.get("/api/mcp/tools")
+def api_mcp_tools():
+    return {"tools": TOOLS, "count": len(TOOLS)}
+
+
+@app.post("/api/mcp/call")
+async def api_mcp_call(request: Request):
+    b = await _body(request)
+    return call_tool(b.get("name", ""), b.get("arguments") or {})
+
+
+@app.get("/api/mcp/config")
+def api_mcp_config():
+    from .cli import mcp_config_snippets
+    return mcp_config_snippets()
+
+
+@app.post("/mcp")
+async def mcp_http(request: Request):
+    msg = await request.json()
+    if isinstance(msg, list):
+        return JSONResponse([r for r in (handle_message(m) for m in msg) if r is not None])
+    resp = handle_message(msg)
+    if resp is None:
+        return JSONResponse({}, status_code=202)
+    return JSONResponse(resp)
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+def serve(host: str = "127.0.0.1", port: int = 7337) -> None:
+    import uvicorn
+    uvicorn.run(app, host=host, port=port, log_level="info")
