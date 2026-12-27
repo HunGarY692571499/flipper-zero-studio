@@ -21,7 +21,8 @@
     </div>
   </div>
   <nav class="tabs" id="tabs">
-    <button data-tab="sandbox" class="active">Sandbox</button>
+    <button data-tab="studio" class="active">Studio</button>
+    <button data-tab="sandbox">Sandbox</button>
     <button data-tab="fap">Fullstack Vibecoder</button>
     <button data-tab="modules">Module</button>
     <button data-tab="providers">AI Providers &amp; Abos</button>
@@ -35,8 +36,77 @@
 </header>
 
 <main>
+  <section class="tab active" id="tab-studio">
+    <div class="studio-head">
+      <span class="pill" id="connPill">VM-SANDBOX</span>
+      <button class="pill provider-pill" id="providerPill">KI: Offline</button>
+      <select id="projectSwitch" title="Projekt"><option value="">Neues Projekt</option></select>
+      <span class="spacer"></span>
+      <button id="btnStudioBuild">Build .fap</button>
+      <button id="btnStudioDeploy">Deploy to Flipper</button>
+      <a class="btnlink" id="btnStudioExport" href="#">Export .zip</a>
+    </div>
+    <div id="providerBanner" class="provider-banner hidden">
+      <span>AI Provider verbinden für unbegrenztes Custom-Coding</span>
+      <button id="btnBannerConnect">Verbinden</button>
+    </div>
+    <div class="studio-split">
+      <div class="agent-pane">
+        <div class="chips" id="starterChips">
+          <button data-prompt="Herzfrequenz-Messer mit BPM-Kurve">Herzfrequenz-Messer mit BPM-Kurve</button>
+          <button data-prompt="Blaupunkt TV IR-Fernbedienung">Blaupunkt TV IR-Fernbedienung</button>
+          <button data-prompt="NFC Tag-Logger + Web-Dashboard">NFC Tag-Logger + Web-Dashboard</button>
+          <button data-prompt="Sub-GHz Frequenz-Scanner UI">Sub-GHz Frequenz-Scanner UI</button>
+        </div>
+        <div class="agent-timeline" id="agentTimeline"><div class="muted">Beschreibe die Flipper-App. Der Coding-Agent plant, schreibt Dateien, prüft die VM und legt Versionen an.</div></div>
+        <div class="composer">
+          <textarea id="agentPrompt" rows="3" placeholder="z. B. Bau eine App zum Herzfrequenz messen"></textarea>
+          <button class="primary" id="btnAgentSend">Senden</button>
+        </div>
+      </div>
+      <div class="work-pane">
+        <div class="modebar" id="workModes">
+          <button data-work="preview" class="active">Preview</button>
+          <button data-work="code">Code</button>
+          <button data-work="hardware">Hardware</button>
+          <button data-work="mcp">MCP</button>
+        </div>
+        <div class="work-view active" id="work-preview">
+          <div class="preview-grid">
+            <div class="device compact-device">
+              <div class="device-top"><span class="led"></span><span>FLIPPER ZERO</span><span class="device-mode">OLED 128×64</span></div>
+              <div class="oled-bezel"><canvas id="studioOled" width="128" height="64"></canvas></div>
+              <div class="controls">
+                <div class="dpad">
+                  <button class="dbtn up" data-key="up">▲</button>
+                  <button class="dbtn left" data-key="left">◀</button>
+                  <button class="dbtn ok" data-key="ok">OK</button>
+                  <button class="dbtn right" data-key="right">▶</button>
+                  <button class="dbtn down" data-key="down">▼</button>
+                </div>
+                <button class="backbtn" data-key="back">↩ Back</button>
+              </div>
+            </div>
+            <div class="companion-wrap" id="companionWrap">
+              <div class="panel-head"><span>Companion</span><span class="muted" id="companionUrl"></span></div>
+              <iframe id="companionFrame" title="Companion Vorschau" sandbox="allow-scripts allow-same-origin"></iframe>
+            </div>
+          </div>
+          <div class="badges" id="previewBadges"><span class="pill">Noch kein Projekt</span></div>
+        </div>
+        <div class="work-view" id="work-code"><div id="codeMount"></div></div>
+        <div class="work-view" id="work-hardware"><div id="hardwareMount"></div></div>
+        <div class="work-view" id="work-mcp"><div id="mcpMount"></div></div>
+      </div>
+    </div>
+    <aside class="provider-drawer hidden" id="providerDrawer">
+      <div class="panel-head"><span>AI Provider</span><button class="ghost" id="btnDrawerClose">Schließen</button></div>
+      <div id="drawerMount"></div>
+    </aside>
+  </section>
+
   <!-- ================= SANDBOX ================= -->
-  <section class="tab active" id="tab-sandbox">
+  <section class="tab" id="tab-sandbox">
     <div class="grid-sandbox">
       <div class="panel device-panel">
         <div class="panel-head"><span>Flipper-VM Sandbox</span><span class="pill" id="screenName">desktop</span></div>
@@ -292,5 +362,6 @@
 
 <div class="toast" id="toast"></div>
 <script src="/static/app.js"></script>
+<script src="/static/studio.js"></script>
 </body>
 </html>

@@ -290,15 +290,39 @@ class FlipperStudioTUI(App):
         self.call_from_thread(self.chat.write, Text(
             f"  ⋯ {'Frage ' + providers.PROVIDERS[active]['label'] if active else 'Erzeuge Offline-Vorlage'} …", style=MUTED))
         try:
-            r = vibecoder.vibecode(prompt, appid=self.active_app)
+            from . import coding_agent
+            def on_event(ev):
+                kind = ev.get("type")
+                if kind in ("start", "done"):
+                    return
+                title = {"plan": "Plan", "tool": "Datei", "check": "VM-Check", "fix": "Auto-Fix", "snapshot": "Version", "error": "Hinweis"}.get(kind, kind)
+                text = ev.get("text") or ev.get("version") or ""
+                if kind == "snapshot":
+                    text = ev.get("version", "")
+                self.call_from_thread(self.card, title, [str(text)])
+            r = coding_agent.run_agent(prompt, appid=self.active_app, on_event=on_event)
             self.active_app = r["appid"]
-            self.call_from_thread(self.show_vibe_result, r)
+            self.call_from_thread(self.show_agent_result, r)
             self.mood = "happy"
         except Exception as e:
             self.call_from_thread(self.card, "Fehler", [f"{type(e).__name__}: {e}"], "red")
         finally:
             self.busy = False
             self.call_from_thread(self.refresh_panels)
+
+    def show_agent_result(self, r: dict) -> None:
+        lines = [r.get("summary") or ""]
+        lines.append("Projekt: " + r["appid"] + " · " + r.get("version", "") + " · " + r.get("provider_label", ""))
+        for f in r.get("files", []):
+            lines.append("  " + f["path"])
+        pv = r.get("preview") or {}
+        lines.append("VM-Check: " + ("bestanden" if pv.get("ok") else "; ".join(pv.get("issues") or [])))
+        if r.get("banner"):
+            lines.append(r["banner"])
+        versions = ", ".join(v["version"] for v in r.get("versions", []))
+        if versions:
+            lines.append("Versionen: " + versions + " · /rollback v1")
+        self.card("Coding-Agent", lines)
 
     def show_vibe_result(self, r: dict) -> None:
         head = Text()
@@ -372,9 +396,16 @@ class FlipperStudioTUI(App):
             idea = " ".join(args)
             if idea:
                 call(self.user_bubble, idea)
-                vib = vibecoder.vibecode(idea, appid=self.active_app)
+                from . import coding_agent
+                vib = coding_agent.run_agent(idea, appid=self.active_app)
                 self.active_app = vib["appid"]
-                call(self.show_vibe_result, vib)
+                call(self.show_agent_result, vib)
+        elif cmd == "/rollback":
+            from . import coding_agent
+            appid = self._need_app(args[1:] if len(args) > 1 else [])
+            version = args[0] if args else ""
+            r = coding_agent.rollback(self.active_app or appid, version)
+            call(self.card, "Rollback", ["Projekt " + r["appid"] + " auf " + r["version"]])
         elif cmd == "/files":
             appid = self._need_app(args)
             files = vibecoder.list_files(appid)

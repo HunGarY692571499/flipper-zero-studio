@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
 from . import actions
@@ -418,6 +419,85 @@ async def api_vibecode_save(request: Request):
         return vibecoder.read_project(appid)
     except Exception as e:
         return _err(e)
+
+
+
+# ---- Coding Agent
+from fastapi.responses import Response, StreamingResponse
+
+
+@app.post("/api/agent/run")
+async def api_agent_run(request: Request):
+    from . import coding_agent
+    b = await _body(request)
+    try:
+        return await run_in_threadpool(coding_agent.run_agent, b.get("prompt", ""), b.get("appid") or None, b.get("provider") or None)
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/agent/stream")
+def api_agent_stream(prompt: str, appid: str = "", provider: str = ""):
+    from . import coding_agent
+    import json as _json
+
+    def gen():
+        import queue
+        import threading
+        q = queue.Queue()
+
+        def on_event(ev):
+            q.put(ev)
+
+        def worker():
+            try:
+                result = coding_agent.run_agent(prompt, appid=appid or None, provider=provider or None, on_event=on_event)
+                payload = {k: v for k, v in result.items() if k != "events"}
+                q.put({"type": "result", **payload})
+            except Exception as e:
+                q.put({"type": "error", "text": str(e)})
+            q.put(None)
+
+        threading.Thread(target=worker, daemon=True).start()
+        while True:
+            ev = q.get()
+            if ev is None:
+                break
+            yield "data: " + _json.dumps(ev, ensure_ascii=False) + "\n\n"
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+@app.get("/api/agent/versions")
+def api_agent_versions(appid: str):
+    from . import coding_agent
+    return {"appid": appid, "versions": coding_agent.list_snapshots(appid)}
+
+
+@app.post("/api/agent/rollback")
+async def api_agent_rollback(request: Request):
+    from . import coding_agent
+    b = await _body(request)
+    try:
+        return coding_agent.rollback(b.get("appid", ""), b.get("version", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/projects/{slug}/preview/{path:path}")
+def api_project_preview(slug: str, path: str):
+    from . import coding_agent
+    target = coding_agent.serve_companion_file(slug, path or "index.html")
+    if not target:
+        raise HTTPException(404, "Companion-Vorschau nicht gefunden")
+    return FileResponse(target)
+
+
+@app.get("/api/projects/{slug}/export.zip")
+def api_project_export(slug: str):
+    from . import coding_agent
+    data = coding_agent.export_zip(slug)
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{slug}.zip"'})
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
