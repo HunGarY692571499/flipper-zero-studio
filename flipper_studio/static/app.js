@@ -388,3 +388,143 @@ refreshScreen();
 refreshLog();
 setInterval(refreshScreen, 1500);
 setInterval(refreshLog, 2500);
+
+
+/* ---------- AI Providers & Vibecoder ---------- */
+let vibeApp = "";
+let vibeHistory = [];
+
+function renderProviders(data) {
+  const box = $("#provList");
+  if (!box) return;
+  $("#provActive").textContent = "Aktiver Anbieter: " + (data.active || "keiner – Offline-Vorlagen");
+  box.innerHTML = "";
+  data.providers.forEach((p) => {
+    const row = document.createElement("div");
+    row.className = "prov-row" + (p.id === data.active ? " active" : "");
+    const status = p.configured ? "bereit" : (p.kind === "cli" ? "nicht installiert" : "nicht verbunden");
+    const keyInfo = p.kind === "cli"
+      ? (p.installed ? "CLI: " + escapeHtml(p.path || "") : "CLI nicht im PATH")
+      : (p.key_masked ? "Schlüssel " + escapeHtml(p.key_masked) + (p.key_source ? " · " + escapeHtml(p.key_source) : "") : (p.kind === "ollama" ? "lokal, kein Schlüssel" : "kein Schlüssel"));
+    const models = (p.models || []).map((m) => '<option value="' + escapeHtml(m) + '"></option>').join("");
+    row.innerHTML =
+      '<div class="prov-head"><b>' + escapeHtml(p.label) + '</b><span class="pill ' + (p.configured ? "ok" : "") + '">' + status + '</span></div>' +
+      '<div class="muted">' + keyInfo + '</div>' +
+      '<div class="prov-fields">' +
+      (p.kind === "cli" ? "" : '<input type="password" autocomplete="off" placeholder="API-Schlüssel" data-key="' + p.id + '">') +
+      '<input list="models-' + p.id + '" placeholder="Modell" value="' + escapeHtml(p.model || "") + '" data-model="' + p.id + '">' +
+      '<datalist id="models-' + p.id + '">' + models + '</datalist>' +
+      (p.id === "custom" ? '<input placeholder="Basis-URL" value="' + escapeHtml(p.base_url || "") + '" data-url="' + p.id + '">' : "") +
+      '</div>' +
+      '<div class="prov-actions">' +
+      '<button data-save="' + p.id + '">Speichern</button>' +
+      '<button data-use="' + p.id + '">Verwenden</button>' +
+      '<button data-test="' + p.id + '">Verbindung testen</button>' +
+      '</div><div class="muted prov-result" id="test-' + p.id + '"></div>';
+    box.appendChild(row);
+  });
+}
+
+async function loadProviders() {
+  try { renderProviders(await api("/api/providers")); }
+  catch (e) { toast(e.message, true); }
+}
+
+document.addEventListener("click", async (e) => {
+  const save = e.target.closest("[data-save]");
+  const use = e.target.closest("[data-use]");
+  const test = e.target.closest("[data-test]");
+  try {
+    if (save) {
+      const id = save.dataset.save;
+      const keyEl = document.querySelector('[data-key="' + id + '"]');
+      const modelEl = document.querySelector('[data-model="' + id + '"]');
+      const urlEl = document.querySelector('[data-url="' + id + '"]');
+      const body = { id, model: modelEl ? modelEl.value : undefined };
+      if (keyEl && keyEl.value.trim()) body.api_key = keyEl.value.trim();
+      if (urlEl) body.base_url = urlEl.value.trim();
+      await post("/api/providers/update", body);
+      if (keyEl) keyEl.value = "";
+      toast("Gespeichert: " + id);
+      loadProviders();
+    }
+    if (use) {
+      await post("/api/providers/active", { id: use.dataset.use });
+      toast("Aktiv: " + use.dataset.use);
+      loadProviders();
+    }
+    if (test) {
+      const id = test.dataset.test;
+      const out = $("#test-" + id);
+      out.textContent = "Teste …";
+      const r = await post("/api/providers/test", { id });
+      out.textContent = (r.ok ? "OK · " : "Nicht bereit · ") + (r.detail || r.error || "");
+    }
+  } catch (err) { toast(err.message, true); }
+});
+
+function renderTree(fileMap) {
+  const tree = $("#fileTree");
+  if (!tree) return;
+  const names = Object.keys(fileMap);
+  tree.innerHTML = names.map((n) => '<button class="tree-item' + (n === currentFile ? " active" : "") + '" data-open="' + escapeHtml(n) + '">' + escapeHtml(n) + '</button>').join("");
+  const tabs = document.querySelector("#tab-fap .filetabs");
+  if (tabs) {
+    tabs.innerHTML = names.map((n) => '<button class="ftab' + (n === currentFile ? " active" : "") + '" data-file="' + escapeHtml(n) + '">' + escapeHtml(n) + '</button>').join("");
+    tabs.querySelectorAll(".ftab").forEach((b) => b.addEventListener("click", () => { stashFile(); showFile(b.dataset.file); renderTree(files); }));
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const open = e.target.closest("[data-open]");
+  if (!open) return;
+  stashFile();
+  showFile(open.dataset.open);
+  renderTree(files);
+});
+
+function vibeLine(who, text) {
+  const log = $("#vibeChat");
+  if (!log) return;
+  const div = document.createElement("div");
+  div.className = "vibe-turn " + who;
+  div.textContent = (who === "user" ? "Du: " : "Vibecoder: ") + text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+const btnVibe = $("#btnVibe");
+if (btnVibe) btnVibe.onclick = async () => {
+  const prompt = $("#vibePrompt").value.trim();
+  if (!prompt) return toast("Beschreibe zuerst die App.", true);
+  vibeLine("user", prompt);
+  btnVibe.disabled = true;
+  btnVibe.textContent = "Codet …";
+  try {
+    const r = await post("/api/vibecode", { prompt, appid: vibeApp || undefined });
+    vibeApp = r.appid;
+    appid = r.appid;
+    const proj = await api("/api/vibecode/project?appid=" + encodeURIComponent(r.appid));
+    files = proj.files || {};
+    currentFile = files["main.c"] ? "main.c" : Object.keys(files)[0];
+    showFile(currentFile);
+    renderTree(files);
+    $("#editorMeta").textContent = r.appid + " · " + (r.provider_label || r.provider) + " · Iteration " + r.iteration;
+    const issues = (r.validation && r.validation.issues) || [];
+    vibeLine("ai", (r.summary || "Projekt erzeugt.") + "\nDateien: " + (r.files || []).map((f) => f.path).join(", ") +
+      "\nPrüfung: " + (issues.length ? issues.join("; ") : "OK") + (r.note ? "\n" + r.note : ""));
+    $("#vibePrompt").value = "";
+    if (r.preview && !r.preview.error) refreshScreen();
+    const scr = await api("/api/screen");
+    if (scr.pixels) drawOled($("#oledPreview"), scr.pixels);
+    refreshLog();
+  } catch (e) {
+    vibeLine("ai", e.message);
+    toast(e.message, true);
+  } finally {
+    btnVibe.disabled = false;
+    btnVibe.textContent = "Mit KI coden";
+  }
+};
+
+if ($("#provList")) loadProviders();

@@ -86,7 +86,27 @@ TOOLS: list[dict] = [
      "inputSchema": _schema({"button": {"type": "string", "enum": ["up", "down", "left", "right", "ok", "back"]}, "kind": {"type": "string", "enum": ["short", "long"]}})},
     {"name": "flipper_event_log", "description": "Ereignis- und Signal-Log (IR, NFC, Sub-GHz, GPIO, ESP32, Apps).",
      "inputSchema": _schema({"limit": I})},
+    {"name": "flipper_ai_providers", "description": "KI-Anbieter und Abo-CLIs: action=list|use|update|test. Schlüssel werden nur maskiert zurückgegeben.",
+     "inputSchema": _schema({"action": S, "provider": S, "api_key": S, "model": S, "base_url": S})},
+    {"name": "flipper_ai_vibecode", "description": "Erzeugt oder verfeinert aus einer Beschreibung ein mehrteiliges Flipper-Projekt (application.fam, main.c, optional companion/) und startet die VM-Vorschau.",
+     "inputSchema": _schema({"prompt": S, "appid": S, "provider": S}, ["prompt"])},
 ]
+
+def _ai_providers(action: str = "list", provider: str = "", api_key: str = "", model: str = "", base_url: str = "") -> dict:
+    from . import providers
+    if action == "test":
+        return providers.test_provider(provider or providers.active_provider())
+    if action == "use":
+        return providers.set_active(provider)
+    if action == "update":
+        return providers.update_provider(provider, api_key=api_key or None, model=model or None, base_url=base_url or None)
+    return providers.list_providers()
+
+
+def _ai_vibecode(prompt: str, appid: str = "", provider: str = "") -> dict:
+    from . import vibecoder
+    return vibecoder.vibecode(prompt, appid=appid or None, provider=provider or None)
+
 
 HANDLERS: dict[str, Callable[..., Any]] = {
     "flipper_status": actions.status,
@@ -118,6 +138,8 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "flipper_firmware_check": actions.firmware_check,
     "flipper_screen_and_input": actions.screen_and_input,
     "flipper_event_log": actions.event_log,
+    "flipper_ai_providers": _ai_providers,
+    "flipper_ai_vibecode": _ai_vibecode,
 }
 
 

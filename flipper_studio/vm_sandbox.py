@@ -442,6 +442,49 @@ def _balance_python_blocks(tokens: list[str]) -> list[str]:
     return tokens + ["}"] * max(0, opens - closes)
 
 
+def _format_c(fmt: str, vals: list) -> str:
+    """Sehr kleine snprintf-Teilmenge: %s %d %i %u %lu %ld %x %c %%."""
+    out = []
+    i = 0
+    vi = 0
+    while i < len(fmt):
+        ch = fmt[i]
+        if ch != "%":
+            out.append(ch)
+            i += 1
+            continue
+        j = i + 1
+        if j < len(fmt) and fmt[j] == "%":
+            out.append("%")
+            i = j + 1
+            continue
+        while j < len(fmt) and fmt[j] in "0123456789.-+ #lhz":
+            j += 1
+        if j >= len(fmt):
+            break
+        spec = fmt[j]
+        val = vals[vi] if vi < len(vals) else 0
+        vi += 1
+        if spec == "s":
+            out.append(str(val))
+        elif spec in "diu":
+            try:
+                out.append(str(int(val)))
+            except Exception:
+                out.append("0")
+        elif spec in "xX":
+            try:
+                out.append(format(int(val), spec))
+            except Exception:
+                out.append("0")
+        elif spec == "c":
+            out.append(chr(int(val)) if isinstance(val, (int, float)) else str(val)[:1])
+        else:
+            out.append("%" + spec)
+        i = j + 1
+    return "".join(out)
+
+
 class MiniRuntime:
     """Führt die Zeichenbefehle eines FAP-Quellcodes auf einem Framebuffer aus.
 
@@ -695,6 +738,16 @@ class MiniRuntime:
             name = "canvas_" + name  # Python-Stil: canvas.draw_str(...)
         elif dotted and name in ("clear", "set_color", "set_font"):
             name = "canvas_" + name
+        if name == "snprintf" and len(e[2]) >= 3:
+            buf = e[2][0]
+            bname = buf[1] if isinstance(buf, tuple) and buf and buf[0] == "var" else ""
+            bname = re.split(r"->|\.", bname)[-1] if bname else ""
+            fmt = self._eval(e[2][2])
+            vals = [self._eval(a) for a in e[2][3:]]
+            text = _format_c(str(fmt), vals)
+            if bname:
+                self.vars[bname] = text
+            return
         args = [self._eval(a) for a in e[2]]
         a = args if dotted else (args[1:] if args else [])
         if name == "canvas_clear":

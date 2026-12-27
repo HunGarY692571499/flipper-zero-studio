@@ -148,3 +148,19 @@ main { padding: 20px 22px 40px; max-width: 1600px; margin: 0 auto; }
   .grid-3, .grid-2, .grid-sd { grid-template-columns: 1fr; }
   .topbar { flex-wrap: wrap; }
 }
+
+
+.prov-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
+.prov-row { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 8px; }
+.prov-row.active { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange-soft); }
+.prov-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.prov-fields { display: flex; flex-direction: column; gap: 6px; }
+.prov-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill.ok { color: var(--green); border-color: #245c3a; }
+.chat-log { margin-top: 10px; max-height: 220px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.vibe-turn { white-space: pre-wrap; border-radius: 8px; padding: 6px 8px; background: #0d1014; border: 1px solid var(--line); font-size: 12px; }
+.vibe-turn.user { border-color: #3a2a12; }
+.filetree { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.tree-item { text-align: left; font-family: var(--mono); font-size: 12px; padding: 5px 8px; }
+.tree-item.active { border-color: var(--orange); color: var(--orange); }
+#vibePrompt { min-height: 84px; resize: vertical; }

@@ -22,8 +22,9 @@
   </div>
   <nav class="tabs" id="tabs">
     <button data-tab="sandbox" class="active">Sandbox</button>
-    <button data-tab="fap">FAP Studio</button>
+    <button data-tab="fap">Fullstack Vibecoder</button>
     <button data-tab="modules">Module</button>
+    <button data-tab="providers">AI Providers &amp; Abos</button>
     <button data-tab="mcp">MCP &amp; Skill</button>
   </nav>
   <div class="modes" id="modes">
@@ -96,7 +97,14 @@
         </div>
         <label class="lbl" for="appName">App-Name oder Prompt</label>
         <input id="appName" placeholder="z. B. Blaupunkt Fernbedienung">
-        <button class="primary wide" id="btnScaffold">Code generieren</button>
+        <button class="primary wide" id="btnScaffold">Vorlage erzeugen</button>
+        <div class="divider"></div>
+        <label class="lbl" for="vibePrompt">Fullstack-Vibecoder</label>
+        <textarea id="vibePrompt" rows="4" placeholder="z. B. Blaupunkt IR Fernbedienung mit Menü und companion Web-Dashboard"></textarea>
+        <button class="primary wide" id="btnVibe">Mit KI coden</button>
+        <div class="chat-log" id="vibeChat"></div>
+        <div class="filetree" id="fileTree"></div>
+
         <div class="divider"></div>
         <div class="actions-col">
           <button id="btnRunVm">▶ In Flipper-VM starten</button>
@@ -248,6 +256,15 @@
   </section>
 
   <!-- ================= MCP ================= -->
+
+  <section class="tab" id="tab-providers">
+    <div class="panel">
+      <div class="panel-head"><span>AI Providers &amp; Abos</span><span class="muted" id="provActive">Aktiver Anbieter: –</span></div>
+      <p class="muted">API-Schlüssel werden nur lokal in <code>~/.config/flipper-zero-studio/providers.json</code> gespeichert (Rechte 0600) und hier maskiert angezeigt. Alternativ gelten die Umgebungsvariablen. Installierte Abo-CLIs (OpenCode, Claude Code, Codex, Grok) werden automatisch erkannt.</p>
+      <div id="provList" class="prov-list"></div>
+    </div>
+  </section>
+
   <section class="tab" id="tab-mcp">
     <div class="grid-2">
       <div class="panel">

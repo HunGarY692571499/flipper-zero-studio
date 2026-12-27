@@ -331,6 +331,95 @@ async def mcp_http(request: Request):
     return JSONResponse(resp)
 
 
+
+# ---- KI-Anbieter & Vibecoding
+@app.get("/api/providers")
+def api_providers():
+    from . import providers
+    return providers.list_providers()
+
+
+@app.post("/api/providers/update")
+async def api_providers_update(request: Request):
+    from . import providers
+    b = await _body(request)
+    try:
+        return providers.update_provider(
+            b.get("id", ""),
+            api_key=b.get("api_key"),
+            model=b.get("model"),
+            base_url=b.get("base_url"),
+            clear_key=bool(b.get("clear_key", False)),
+        )
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/providers/active")
+async def api_providers_active(request: Request):
+    from . import providers
+    b = await _body(request)
+    try:
+        return providers.set_active(b.get("id", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/providers/test")
+async def api_providers_test(request: Request):
+    from . import providers
+    b = await _body(request)
+    try:
+        return providers.test_provider(b.get("id", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/vibecode")
+async def api_vibecode(request: Request):
+    from . import vibecoder
+    b = await _body(request)
+    try:
+        return vibecoder.vibecode(
+            b.get("prompt", ""),
+            appid=b.get("appid") or None,
+            provider=b.get("provider") or None,
+            preview=bool(b.get("preview", True)),
+        )
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/vibecode/projects")
+def api_vibecode_projects():
+    from . import vibecoder
+    return {"projects": vibecoder.list_projects()}
+
+
+@app.get("/api/vibecode/project")
+def api_vibecode_project(appid: str):
+    from . import vibecoder
+    try:
+        return vibecoder.read_project(appid)
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/vibecode/save")
+async def api_vibecode_save(request: Request):
+    from . import vibecoder
+    b = await _body(request)
+    try:
+        appid = b.get("appid") or ""
+        files = b.get("files") or {}
+        if not appid or not isinstance(files, dict):
+            raise ValueError("appid und files erforderlich")
+        vibecoder._write_files(appid, {str(k): str(v) for k, v in files.items()})
+        return vibecoder.read_project(appid)
+    except Exception as e:
+        return _err(e)
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

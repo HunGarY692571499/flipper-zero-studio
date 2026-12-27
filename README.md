@@ -119,3 +119,16 @@ Snapshot ohne Interaktion: `flipper-studio tui --headless-demo`.
 ## Lizenz
 
 MIT. Siehe `LICENSE`.
+
+
+## KI-Anbieter, Abos und Fullstack-Vibecoding
+
+Normaler Text in der TUI geht an den Vibecoder. Nur Eingaben mit `/` sind Studio- oder Gerätebefehle.
+
+Anbieter: xAI, OpenAI, OpenRouter, Hugging Face, Google Gemini, Anthropic, Ollama, eigener OpenAI-kompatibler Endpunkt sowie die Abo-CLIs OpenCode, Claude Code, Codex und Grok, falls sie im PATH liegen.
+
+Schlüssel liegen in `~/.config/flipper-zero-studio/providers.json` mit Rechten 0600, nie im Repository. Umgebungsvariablen: `XAI_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `HF_TOKEN`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`.
+
+TUI: `/provider list`, `/provider use xai`, `/provider key xai …`, `/provider model xai grok-4`, `/provider test xai`. Web-UI: Tab **AI Providers & Abos**. Ohne Anbieter erzeugt der Vibecoder eine Offline-Vorlage und sagt, wie man einen Anbieter verbindet.
+
+MCP-Tools: `flipper_ai_providers`, `flipper_ai_vibecode`.
