@@ -559,7 +559,7 @@ int32_t APPID_app(void* p) {
 
 
 def _generic_files(appid: str, prompt: str) -> dict:
-    title = re.sub(r"[^A-Za-z0-9 ]", "", prompt).strip()[:16] or "Flipper App"
+    title = re.sub(r"[^A-Za-z0-9 ]", "", _ascii_title(prompt)).strip()[:16] or "Flipper App"
     main = r'''#include <furi.h>
 #include <gui/gui.h>
 #include <input/input.h>
@@ -709,7 +709,59 @@ def _result(appid, provider, summary, check, snap, offline: bool) -> dict:
     }
 
 
+def _ascii_title(text: str) -> str:
+    repl = {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}
+    for k, v in repl.items():
+        text = text.replace(k, v)
+    return text
+
+
+def _refine_offline(prompt: str, appid: str):
+    """Folgeprompt auf bestehendes Projekt: vorhandene App behalten statt durch Zaehler-Vorlage zu ersetzen."""
+    existing = read_files(appid)
+    src = existing.get("main.c")
+    if not src:
+        return None
+    p = prompt.lower()
+    known = any(k in p for k in ("herz", "puls", "bpm", "heart", "blaupunkt", "fernbed", "infrarot", "remote", "nfc", "rfid", "subghz", "sub-ghz"))
+    if known:
+        return None
+    note = "Bestehende App beibehalten."
+    if "reset" in p or "zurücksetz" in p or "zuruecksetz" in p:
+        if "InputKeyBack" not in src and "counter" in src:
+            marker = "if(event->type == InputTypeShort && event->key == InputKeyOk) {"
+            if marker in src:
+                src = src.replace(marker, "if(event->type == InputTypeShort && event->key == InputKeyBack) {\n        counter = 0;\n    }\n    " + marker, 1)
+                src = src.replace('"OK = +1"', '"OK +1  Back Reset"')
+                note = "Reset ergaenzt: Zurueck setzt den Zaehler auf 0."
+        elif "InputKeyBack" not in src:
+            note = "Bestehende App beibehalten. Fuer gezielte Aenderungen einen KI-Anbieter verbinden."
+        else:
+            note = "Reset war bereits vorhanden."
+    else:
+        note = "Bestehende App beibehalten. Freie Umbauten brauchen einen verbundenen KI-Anbieter."
+    files = dict(existing)
+    files["main.c"] = src
+    return files, note
+
+
 def _write_offline(prompt, appid, events, on_event):
+    refined = _refine_offline(prompt, appid) if read_files(appid).get("main.c") else None
+    if refined:
+        files, summary = refined
+        ws = Workspace(appid)
+        _emit(events, on_event, {"type": "plan", "text": "Folgeprompt im bestehenden Projekt " + appid + ": " + summary})
+        ws.write_file("main.c", files["main.c"])
+        check = validate_and_preview(appid)
+        _emit(events, on_event, {"type": "check", "ok": check["ok"],
+                                 "text": "VM-Check bestanden" if check["ok"] else "; ".join(check["issues"]),
+                                 "preview": check})
+        snap = snapshot(appid, prompt[:80])
+        _emit(events, on_event, {"type": "snapshot", "version": snap["version"]})
+        result = _result(appid, "offline", summary, check, snap, True)
+        _emit(events, on_event, {"type": "done", "appid": appid, "summary": summary, "version": snap["version"], "provider": "offline"})
+        result["events"] = events
+        return result
     label, files, summary = offline_project(prompt, appid)
     ws = Workspace(appid)
     plan = "Plan: " + label + ". Flipper-C-App mit OLED-Bedienung"
@@ -861,3 +913,33 @@ def run_agent(prompt: str, appid=None, provider=None, chat_fn=None, on_event=Non
     _emit(events, on_event, {"type": "done", "appid": chosen, "summary": summary, "version": snap["version"], "provider": result["provider"]})
     result["events"] = events
     return result
+
+
+def delete_project(appid: str) -> dict:
+    slug = slugify(appid or "")
+    d = project_root(slug)
+    if not appid or not d.is_dir() or d.resolve().parent != vibecoder.workspace().resolve():
+        raise FileNotFoundError(f"Projekt '{appid}' nicht gefunden")
+    shutil.rmtree(d)
+    return {"ok": True, "deleted": slug, "projects": vibecoder.list_projects()}
+
+
+def rename_project(appid: str, new_name: str) -> dict:
+    slug = slugify(appid or "")
+    new_slug = slugify(new_name or "")
+    src = project_root(slug)
+    dst = project_root(new_slug)
+    if not appid or not src.is_dir():
+        raise FileNotFoundError(f"Projekt '{appid}' nicht gefunden")
+    if not (new_name or "").strip():
+        raise ValueError("Neuer Name fehlt")
+    if new_slug != slug and dst.exists():
+        raise ValueError(f"Projekt '{new_slug}' existiert bereits")
+    if new_slug != slug:
+        src.rename(dst)
+    fam = dst / "application.fam"
+    if fam.exists():
+        text = fam.read_text(encoding="utf-8")
+        text = re.sub(r'App\(\s*appid\s*=\s*"[^"]*"', f'App(appid="{new_slug}"', text, count=1)
+        fam.write_text(text, encoding="utf-8")
+    return {"ok": True, "appid": new_slug, "previous": slug, "projects": vibecoder.list_projects()}

@@ -575,6 +575,92 @@ async def api_hardware_input(request: Request):
         return _err(e)
 
 
+# ---- Gerät: Telemetrie, Screenshot, Neustart, Auto-Reconnect
+@app.get("/api/device/telemetry")
+def api_device_telemetry():
+    try:
+        return actions.device_telemetry()
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/device/screenshot")
+def api_device_screenshot():
+    try:
+        return actions.device_screenshot()
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/device/reboot")
+async def api_device_reboot(request: Request):
+    b = await _body(request)
+    try:
+        return actions.device_reboot(bool(b.get("confirm", False)))
+    except Exception as e:
+        return _err(e)
+
+
+# ---- IR-Bibliothek
+@app.get("/api/ir/library")
+def api_ir_library():
+    try:
+        return actions.ir_library()
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/ir/file")
+def api_ir_file(file: str):
+    try:
+        return actions.ir_file_buttons(file)
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/ir/save")
+async def api_ir_save(request: Request):
+    b = await _body(request)
+    try:
+        sigs = b.get("signals") or []
+        if not isinstance(sigs, list):
+            raise ValueError("signals muss eine Liste sein")
+        return actions.ir_save_signals(b.get("filename") or "Gelernt", sigs, b.get("content"))
+    except Exception as e:
+        return _err(e)
+
+
+# ---- NFC-Datei schreiben
+@app.post("/api/nfc/write")
+async def api_nfc_write(request: Request):
+    b = await _body(request)
+    try:
+        return actions.nfc_write_file(b.get("filename", "tag"), b.get("content", ""))
+    except Exception as e:
+        return _err(e)
+
+
+# ---- Projekte verwalten
+@app.post("/api/projects/delete")
+async def api_project_delete(request: Request):
+    from . import coding_agent
+    b = await _body(request)
+    try:
+        return coding_agent.delete_project(b.get("appid", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/projects/rename")
+async def api_project_rename(request: Request):
+    from . import coding_agent
+    b = await _body(request)
+    try:
+        return coding_agent.rename_project(b.get("appid", ""), b.get("name", ""))
+    except Exception as e:
+        return _err(e)
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

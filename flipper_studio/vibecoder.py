@@ -139,7 +139,7 @@ def list_files(appid: str) -> list[dict]:
         return out
     for p in sorted(d.rglob("*")):
         rel = p.relative_to(d)
-        if p.is_file() and not any(part in ("dist", ".git", "__pycache__") for part in rel.parts) \
+        if p.is_file() and not any(part in ("dist", ".git", "__pycache__", ".agent_snapshots") for part in rel.parts) \
                 and p.name != ".vibecode.json":
             out.append({"path": str(rel), "size": p.stat().st_size})
     return out

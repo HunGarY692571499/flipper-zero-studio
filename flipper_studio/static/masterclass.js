@@ -62,6 +62,7 @@ $("#views").addEventListener("click", (e) => {
   if (b) setView(b.dataset.view);
 });
 
+let lastHw = false;
 let selectedPort = null;
 let lastFix = "";
 
@@ -145,11 +146,19 @@ async function refreshStatus() {
   $("#connLabel").textContent = hardwareConnected ? "VERBUNDEN: " + String(name).toUpperCase() : "GERÄT VERBINDEN";
   $("#btnConnect").classList.toggle("linked", hardwareConnected);
   $("#statusLed").classList.toggle("on", hardwareConnected);
-  const summary = hardwareConnected ? `Verbunden: ${name}${d.port ? " (" + d.port + ")" : ""}` : "Nicht verbunden";
+  const lost = !hardwareConnected && !!st.connection_lost;
+  const summary = hardwareConnected ? `Verbunden: ${name}${d.port ? " (" + d.port + ")" : ""}` : (lost ? "Verbindung verloren" : "Nicht verbunden");
   $("#deviceSummary").textContent = summary;
   $("#connectState").textContent = summary;
   const fw = [d.firmware, d.version].filter(Boolean).join(" ");
-  const sub = hardwareConnected ? (fw ? "Firmware: " + fw : "Flipper antwortet über die CLI.") : "Noch kein Flipper verbunden.";
+  const sub = hardwareConnected ? (fw ? "Firmware: " + fw : "Flipper antwortet über die CLI.")
+    : (lost ? `Flipper ${st.last_port || ""} wurde getrennt. ` + (st.auto_reconnect ? "Auto-Reconnect ist aktiv." : "") : "Noch kein Flipper verbunden.");
+  if (hardwareConnected !== lastHw) {
+    lastHw = hardwareConnected;
+    if (hardwareConnected) loadTelemetry();
+    else { renderTelemetry(null); if (displayMode === "device") setDisplayMode("preview"); }
+    if ($("#view-device").classList.contains("active")) loadSd($("#sdPath").value || "/ext");
+  }
   $("#deviceSub").textContent = sub;
   $("#modalSub").textContent = sub;
   $("#statusCardDot").classList.toggle("on", hardwareConnected);
@@ -250,11 +259,39 @@ function pressVisual(key) {
   setTimeout(() => btn.classList.remove("pressed"), 140);
 }
 
+let displayMode = "preview";
+let mirrorTimer = null;
+
+async function mirrorDevice() {
+  if (!hardwareConnected) return;
+  try {
+    const r = await api("/api/device/screenshot");
+    if (r.ok && r.pixels) drawOled($("#studioOled"), r.pixels);
+    else if (r.error) $("#previewCaption").textContent = "Live vom Gerät · " + r.error;
+  } catch (e) { /* nächster Versuch */ }
+}
+
+function setDisplayMode(mode) {
+  displayMode = mode === "device" && hardwareConnected ? "device" : "preview";
+  $$("#displayMode button").forEach((b) => b.classList.toggle("active", b.dataset.display === displayMode));
+  clearInterval(mirrorTimer);
+  mirrorTimer = null;
+  if (displayMode === "device") {
+    $("#previewCaption").textContent = "Live-Display · echter Flipper-Bildschirm";
+    mirrorDevice();
+    mirrorTimer = setInterval(mirrorDevice, 1500);
+  } else {
+    $("#previewCaption").textContent = "Live-Display · " + (studioApp || "App-Vorschau") + " · Tasten: Pfeile, Enter = OK, Esc/Backspace = Zurück";
+    refreshScreen().catch(() => {});
+  }
+}
+
 async function pressKey(key, hardware) {
   pressVisual(key);
   try {
-    if (hardware && hardwareConnected) {
+    if (hardwareConnected) {
       await post("/api/hardware/input", { key });
+      if (displayMode === "device") setTimeout(mirrorDevice, 250);
       return;
     }
     const scr = await post("/api/input", { key });
@@ -264,7 +301,7 @@ async function pressKey(key, hardware) {
 
 $("#flipper").addEventListener("click", (e) => {
   const b = e.target.closest("[data-key]");
-  if (b) pressKey(b.dataset.key, false);
+  if (b) pressKey(b.dataset.key, true);
 });
 
 document.addEventListener("keydown", (e) => {
@@ -338,7 +375,7 @@ function sendAgent(prompt) {
   if (!prompt) return;
   addTurn("<b>Du</b><div>" + escapeHtml(prompt) + "</div>", "user");
   const params = new URLSearchParams({ prompt });
-  if (studioApp && $("#projectSwitch").value) params.set("appid", studioApp);
+  if (studioApp) params.set("appid", studioApp);
   const es = new EventSource("/api/agent/stream?" + params.toString());
   es.onmessage = (msg) => {
     const ev = JSON.parse(msg.data);
@@ -395,7 +432,7 @@ $("#btnBuild").onclick = async () => {
   if (!studioApp) return toast("Erst eine App beschreiben.", true);
   try {
     const r = await post("/api/fap/build", { appid: studioApp });
-    toast(r.ok ? ".fap gebaut" : "Build geprüft" + (r.ufbt_installed ? "" : ", ufbt nicht installiert"));
+    toast(!r.ufbt_installed ? "ufbt fehlt – Quellcode geprüft. Für eine echte .fap: pip install ufbt" : (r.ok ? ".fap gebaut" : "Build fehlgeschlagen: " + (r.output || "")), !r.ok);
   } catch (e) { toast(e.message, true); }
 };
 $("#btnDeploy").onclick = async () => {
@@ -597,8 +634,18 @@ $("#btnIrSave").onclick = async () => {
   } catch (e) { irLog("Speichern fehlgeschlagen: " + e.message, "fail"); }
 };
 
+let sdOpenFile = null;
+let sdOpenBinary = false;
+
+function sdGuard() {
+  if (hardwareConnected) return true;
+  $("#sdList").innerHTML = "<span class=muted>Kein Flipper verbunden — die SD-Karte ist erst nach dem Verbinden sichtbar.</span>";
+  return false;
+}
+
 async function loadSd(path) {
   $("#sdPath").value = path;
+  if (!sdGuard()) return;
   try {
     const data = await api("/api/storage?path=" + encodeURIComponent(path));
     const entries = data.entries || [];
@@ -606,20 +653,34 @@ async function loadSd(path) {
       const name = en.name || en;
       const full = (path.replace(/\/$/, "") + "/" + name);
       const dir = en.type === "dir" || en.is_dir;
-      return `<button data-sd="${escapeHtml(full)}" data-dir="${dir ? "1" : "0"}">${dir ? "📁" : "📄"} ${escapeHtml(name)}</button>`;
+      const size = !dir && en.size ? `<small class=muted> ${en.size} B</small>` : "";
+      return `<div class="sd-row"><button data-sd="${escapeHtml(full)}" data-dir="${dir ? "1" : "0"}">${dir ? "📁" : "📄"} ${escapeHtml(name)}${size}</button></div>`;
     }).join("") || "<span class=muted>Leer</span>";
   } catch (e) { $("#sdList").textContent = e.message; }
 }
+
+async function openSdFile(path) {
+  const r = await api("/api/storage/read?path=" + encodeURIComponent(path));
+  sdOpenFile = path;
+  sdOpenBinary = r.encoding === "base64";
+  $("#sdFileName").textContent = path + (sdOpenBinary ? " (Binärdatei)" : "");
+  const ta = $("#sdOut");
+  ta.value = sdOpenBinary ? "[Binärdatei, " + r.size + " Byte — Download möglich]" : (r.text || "");
+  ta.readOnly = sdOpenBinary;
+  ta.dataset.b64 = sdOpenBinary ? (r.base64 || "") : "";
+  $("#btnSdSave").disabled = sdOpenBinary;
+  $("#btnSdDownload").disabled = false;
+  $("#btnSdDelete").disabled = false;
+}
+
 $("#btnSd").onclick = () => loadSd($("#sdPath").value.trim() || "/ext");
 $("#sdList").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-sd]");
   if (!b) return;
   if (b.dataset.dir === "1") return loadSd(b.dataset.sd);
-  try {
-    const r = await api("/api/storage/read?path=" + encodeURIComponent(b.dataset.sd));
-    $("#sdOut").textContent = r.text || r.base64 || "";
-  } catch (err) { $("#sdOut").textContent = err.message; }
+  try { await openSdFile(b.dataset.sd); } catch (err) { toast(err.message, true); }
 });
+$("#sdPath").addEventListener("keydown", (e) => { if (e.key === "Enter") loadSd($("#sdPath").value.trim() || "/ext"); });
 
 $("#cliRun").onclick = async () => {
   const command = $("#cliInput").value.trim();
@@ -774,3 +835,385 @@ refreshStatus().catch((e) => toast(e.message, true));
 refreshScreen().catch(() => {});
 loadProviders().catch(() => {});
 loadProjects().catch(() => {});
+
+// ===================== Finalisierung: Gerät, IR-Bibliothek, Werkzeuge, Projekte =====================
+
+function fmtBytes(n) {
+  if (n === null || n === undefined) return "—";
+  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(1) + " GB";
+  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(0) + " KB";
+  return n + " B";
+}
+
+function renderTelemetry(t) {
+  const hud = $("#hudTelemetry");
+  if (!t || !t.ok) {
+    ["#teleFw", "#teleBat", "#teleSd", "#telePort"].forEach((s) => { $(s).textContent = "—"; });
+    hud.textContent = hardwareConnected ? "Gerät verbunden" : "Kein Gerät verbunden";
+    hud.classList.toggle("on", hardwareConnected);
+    return;
+  }
+  const fw = [t.firmware, t.version].filter(Boolean).join(" ") || "—";
+  $("#teleFw").textContent = fw;
+  $("#teleBat").textContent = t.battery_percent === null || t.battery_percent === undefined ? "—" : t.battery_percent + " %";
+  $("#teleSd").textContent = t.sd_present ? (t.sd_free_bytes !== null ? fmtBytes(t.sd_free_bytes) + " frei" : "OK") : "nicht erkannt";
+  $("#telePort").textContent = t.port || "—";
+  hud.textContent = [t.name, fw, t.battery_percent !== null && t.battery_percent !== undefined ? "Akku " + t.battery_percent + " %" : "", t.sd_free_bytes ? "SD " + fmtBytes(t.sd_free_bytes) + " frei" : ""].filter(Boolean).join(" · ");
+  hud.classList.add("on");
+}
+
+async function loadTelemetry() {
+  if (!hardwareConnected) { renderTelemetry(null); return null; }
+  try {
+    const t = await api("/api/device/telemetry");
+    renderTelemetry(t);
+    return t;
+  } catch (e) { renderTelemetry(null); return null; }
+}
+
+$("#btnTelemetry").onclick = async () => {
+  if (!hardwareConnected) return toast("Kein Flipper verbunden.", true);
+  const t = await loadTelemetry();
+  toast(t && t.ok ? "Gerätestatus aktualisiert" : "Gerätestatus nicht lesbar", !(t && t.ok));
+};
+
+$("#displayMode").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-display]");
+  if (!b) return;
+  if (b.dataset.display === "device" && !hardwareConnected) return toast("Live vom Gerät braucht einen verbundenen Flipper.", true);
+  setDisplayMode(b.dataset.display);
+});
+
+$("#btnScreenshot").onclick = async () => {
+  if (!hardwareConnected) return toast("Screenshot braucht einen verbundenen Flipper.", true);
+  try {
+    const r = await api("/api/device/screenshot");
+    if (!r.ok) return toast(r.error || "Screenshot fehlgeschlagen", true);
+    setView("studio");
+    setDisplayMode("device");
+    drawOled($("#studioOled"), r.pixels);
+    toast("Screenshot vom Gerät geladen");
+  } catch (e) { toast(e.message, true); }
+};
+
+$("#btnReboot").onclick = async () => {
+  if (!hardwareConnected) return toast("Kein Flipper verbunden.", true);
+  if (!confirm("Flipper jetzt neu starten?")) return;
+  try {
+    const r = await post("/api/device/reboot", { confirm: true });
+    toast(r.ok ? "Flipper startet neu" : (r.error || "Neustart fehlgeschlagen"), !r.ok);
+    await refreshStatus();
+  } catch (e) { toast(e.message, true); }
+};
+
+// Status regelmäßig aktualisieren: erkennt Abziehen und Auto-Reconnect.
+setInterval(() => {
+  if (!$("#autoReconnect").checked) return;
+  refreshStatus().catch(() => {});
+}, 4000);
+
+// ---------- IR-Bibliothek ----------
+let learned = [];
+let activeRemote = "blaupunkt";
+
+async function loadRemoteList() {
+  const sel = $("#remoteSelect");
+  try {
+    const lib = await api("/api/ir/library");
+    const opts = ['<option value="blaupunkt">Blaupunkt TV (eingebaut)</option>'];
+    (lib.files || []).filter((f) => !/Blaupunkt_TV\.ir$/i.test(f) || activeRemote === f).forEach((f) => {
+      opts.push(`<option value="${escapeHtml(f)}">${escapeHtml(f.split("/").pop())} (SD)</option>`);
+    });
+    sel.innerHTML = opts.join("");
+    sel.value = activeRemote;
+    if (sel.value !== activeRemote) { activeRemote = "blaupunkt"; sel.value = "blaupunkt"; }
+  } catch (e) { /* eingebaute Liste bleibt */ }
+}
+
+async function selectRemote(value) {
+  activeRemote = value || "blaupunkt";
+  if (activeRemote === "blaupunkt") { await loadIr(); return; }
+  try {
+    const r = await api("/api/ir/file?file=" + encodeURIComponent(activeRemote));
+    irButtons = (r.buttons || []).filter((b) => !b.raw);
+    const raw = (r.buttons || []).filter((b) => b.raw).length;
+    renderIr();
+    if (raw) irLog(`${raw} RAW-Signal(e) in ${activeRemote} können nur am Flipper gesendet werden.`);
+  } catch (e) { toast(e.message, true); }
+}
+
+$("#remoteSelect").onchange = (e) => selectRemote(e.target.value);
+$("#btnRemoteRefresh").onclick = async () => { await loadRemoteList(); toast("Fernbedienungen aktualisiert"); };
+
+function renderLearned() {
+  const list = $("#learnedList");
+  if (!learned.length) {
+    list.innerHTML = '<li class="muted">Noch kein Signal empfangen. Flipper auf die Fernbedienung richten und Taste drücken.</li>';
+    return;
+  }
+  list.innerHTML = learned.map((s, i) =>
+    `<li class="ok">${escapeHtml(s.name)}: ${escapeHtml(s.protocol)} ${escapeHtml(s.address)} ${escapeHtml(s.command)}<button data-learned="${i}">Senden</button></li>`).join("");
+}
+
+$("#learnedList").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-learned]");
+  if (!b) return;
+  const s = learned[Number(b.dataset.learned)];
+  if (!hardwareConnected) return irLog("Gelerntes Signal — nicht gesendet, kein Flipper verbunden", "fail");
+  try {
+    const r = await post("/api/ir/send", { protocol: s.protocol, address: s.address, command: s.command });
+    irLog(`${s.name}: ir tx ${s.protocol} ${s.address} ${s.command} — ${r.ok && r.hardware !== false ? "gesendet" : "nicht gesendet"}`, r.ok && r.hardware !== false ? "ok" : "fail");
+  } catch (err) { irLog("Fehler: " + err.message, "fail"); }
+});
+
+$("#btnIrLearn").onclick = async () => {
+  if (!hardwareConnected) {
+    $("#irGuard").classList.remove("hidden");
+    irLog("Signal empfangen — nicht möglich, kein Flipper verbunden", "fail");
+    return;
+  }
+  const btn = $("#btnIrLearn");
+  btn.disabled = true;
+  btn.textContent = "Empfange …";
+  try {
+    const r = await post("/api/ir/receive", { seconds: 5 });
+    if (r.simulated) {
+      irLog("Signal empfangen — kein Flipper verbunden", "fail");
+    } else {
+      const sigs = r.signals || [];
+      const base = ($("#learnName").value.trim() || "Signal");
+      sigs.forEach((s, i) => learned.push({ ...s, name: sigs.length > 1 ? `${base}_${learned.length + 1}` : base }));
+      renderLearned();
+      irLog(sigs.length ? `${sigs.length} Signal(e) empfangen` : "Kein IR-Signal empfangen (Zeit abgelaufen)", sigs.length ? "ok" : "fail");
+    }
+  } catch (e) { irLog("Empfang fehlgeschlagen: " + e.message, "fail"); }
+  finally { btn.disabled = false; btn.textContent = "Signal empfangen (5 s)"; }
+};
+
+$("#btnIrLearnSave").onclick = async () => {
+  if (!hardwareConnected) return irLog("Speichern — nicht möglich, kein Flipper verbunden", "fail");
+  if (!learned.length) return toast("Erst ein Signal empfangen.", true);
+  try {
+    const r = await post("/api/ir/save", { filename: $("#learnFile").value.trim() || "Gelernt", signals: learned });
+    irLog(`Gespeichert: ${r.path} (${(r.signals || []).length} Signale)`, "ok");
+    await loadRemoteList();
+    loadSd("/ext/infrared");
+  } catch (e) { irLog("Speichern fehlgeschlagen: " + e.message, "fail"); }
+};
+
+$("#irUpload").onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  if (!hardwareConnected) return irLog("Hochladen — nicht möglich, kein Flipper verbunden", "fail");
+  try {
+    const content = await f.text();
+    const r = await post("/api/ir/save", { filename: f.name, content });
+    irLog(`Hochgeladen: ${r.path} (${(r.signals || []).length} Signale)`, "ok");
+    await loadRemoteList();
+  } catch (err) { irLog("Hochladen fehlgeschlagen: " + err.message, "fail"); }
+};
+
+$("#btnIrDeployBlaupunkt").onclick = () => $("#btnIrSave").click();
+
+// ---------- Werkzeuge ----------
+function toolOut(data) {
+  const el = $("#toolOut");
+  if (typeof data === "string") { el.textContent = data; return; }
+  if (data && data.raw_output) { el.textContent = data.raw_output + (data.saved ? "\nGespeichert: " + data.saved : ""); return; }
+  el.textContent = JSON.stringify(data, null, 2);
+}
+
+function needHw() {
+  if (hardwareConnected) return true;
+  toolOut("Kein Flipper verbunden — zuerst unter „1. Gerät verbinden & Diagnose“ verbinden.");
+  return false;
+}
+
+$("#toolTabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tool]");
+  if (!b) return;
+  $$("#toolTabs button").forEach((x) => x.classList.toggle("active", x === b));
+  $$(".tool").forEach((t) => t.classList.toggle("active", t.id === "tool-" + b.dataset.tool));
+  if (b.dataset.tool === "nfc") refreshNfcFiles();
+  if (b.dataset.tool === "subghz") refreshSubFiles();
+});
+
+async function listDir(path, ext) {
+  if (!hardwareConnected) return [];
+  try {
+    const d = await api("/api/storage?path=" + encodeURIComponent(path));
+    return (d.entries || []).map((e) => e.name || e).filter((n) => n.toLowerCase().endsWith(ext)).map((n) => path + "/" + n);
+  } catch (e) { return []; }
+}
+
+function fillSelect(sel, files, placeholder) {
+  sel.innerHTML = `<option value="">${placeholder}</option>` + files.map((f) => `<option value="${escapeHtml(f)}">${escapeHtml(f.split("/").pop())}</option>`).join("");
+}
+
+async function refreshNfcFiles() { fillSelect($("#nfcFileSelect"), await listDir("/ext/nfc", ".nfc"), "Gespeicherte .nfc-Datei wählen"); }
+async function refreshSubFiles() { fillSelect($("#subFileSelect"), await listDir("/ext/subghz", ".sub"), "Gespeicherte .sub-Datei wählen"); }
+$("#btnNfcRefresh").onclick = refreshNfcFiles;
+$("#btnSubRefresh").onclick = refreshSubFiles;
+
+async function toolCall(fn) {
+  if (!needHw()) return;
+  try { toolOut(await fn()); } catch (e) { toolOut("Fehler: " + e.message); }
+}
+
+$("#btnNfcRead").onclick = () => toolCall(async () => {
+  const save = $("#nfcSaveAs").value.trim();
+  const r = await post("/api/nfc/read", save ? { save_as: save } : {});
+  refreshNfcFiles();
+  return r;
+});
+$("#btnRfidRead").onclick = () => toolCall(() => post("/api/rfid/read", { seconds: 5 }));
+$("#btnNfcEmulate").onclick = () => toolCall(() => {
+  const f = $("#nfcFileSelect").value;
+  if (!f) throw new Error("Erst eine .nfc-Datei wählen.");
+  return post("/api/nfc/emulate", { file: f, seconds: 5 });
+});
+$("#btnNfcShow").onclick = () => toolCall(async () => {
+  const f = $("#nfcFileSelect").value;
+  if (!f) throw new Error("Erst eine .nfc-Datei wählen.");
+  const r = await api("/api/storage/read?path=" + encodeURIComponent(f));
+  return r.text || r.base64 || "";
+});
+
+$("#btnSubRx").onclick = () => toolCall(() => post("/api/subghz/scan", { frequency: Number($("#subFreq").value), seconds: 5 }));
+$("#btnSubTx").onclick = () => toolCall(() => post("/api/subghz/tx", {
+  key: $("#subKey").value.trim(), frequency: Number($("#subFreq").value), confirm_legal: $("#subLegal").checked,
+}));
+$("#btnSubTxFile").onclick = () => toolCall(() => {
+  const f = $("#subFileSelect").value;
+  if (!f) throw new Error("Erst eine .sub-Datei wählen.");
+  return post("/api/subghz/tx", { file: f, confirm_legal: $("#subLegal").checked });
+});
+
+async function gpio(action, value) {
+  return toolCall(() => post("/api/gpio", { action, pin: $("#gpioPin").value, value }));
+}
+$("#btnGpioRead").onclick = () => gpio("read");
+$("#btnGpioHigh").onclick = async () => { await gpio("mode", 1); gpio("set", 1); };
+$("#btnGpioLow").onclick = async () => { await gpio("mode", 1); gpio("set", 0); };
+$("#btnGpio5vOn").onclick = () => gpio("power5v", 1);
+$("#btnGpio5vOff").onclick = () => gpio("power5v", 0);
+
+$("#btnEspPlan").onclick = async () => {
+  try { toolOut(await post("/api/esp32/plan", { firmware: $("#espFirmware").value, port: $("#espPort").value.trim() || "/dev/ttyUSB0" })); }
+  catch (e) { toolOut("Fehler: " + e.message); }
+};
+$("#btnEspUart").onclick = () => toolCall(() => post("/api/esp32/uart", { text: $("#espText").value }));
+$("#btnBadusb").onclick = () => toolCall(() => {
+  const script = $("#badusbScript").value;
+  if (!script.trim()) throw new Error("BadUSB-Skript ist leer.");
+  return post("/api/badusb/deploy", { filename: $("#badusbName").value.trim() || "script", script });
+});
+$("#btnFwCheck").onclick = async () => {
+  toolOut("Prüfe Firmware-Releases …");
+  try {
+    const r = await post("/api/firmware/check", { channel: "all" });
+    const rel = r.releases || {};
+    const lines = Object.entries(rel).map(([k, v]) => `${k}: ${v.version || v.tag || v.name || v.error || "?"}`);
+    toolOut((lines.join("\n") || JSON.stringify(r, null, 2)) + (r.note ? "\n\n" + r.note : ""));
+  } catch (e) { toolOut("Fehler: " + e.message); }
+};
+
+// ---------- SD-Aktionen ----------
+$("#btnSdUp").onclick = () => {
+  const p = ($("#sdPath").value.trim() || "/ext").replace(/\/+$/, "");
+  const up = p.split("/").slice(0, -1).join("/") || "/ext";
+  loadSd(up.startsWith("/ext") ? up : "/ext");
+};
+$("#btnSdMkdir").onclick = async () => {
+  if (!needHw()) return;
+  const name = prompt("Name des neuen Ordners:");
+  if (!name) return;
+  const base = ($("#sdPath").value.trim() || "/ext").replace(/\/+$/, "");
+  try { await post("/api/storage/mkdir", { path: base + "/" + name }); loadSd(base); }
+  catch (e) { toast(e.message, true); }
+};
+$("#sdUpload").onchange = async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!f || !needHw()) return;
+  const base = ($("#sdPath").value.trim() || "/ext").replace(/\/+$/, "");
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  try {
+    const r = await post("/api/storage/write", { path: base + "/" + f.name, base64_content: btoa(bin) });
+    toast(`Hochgeladen: ${r.path} (${r.written} Byte)`);
+    loadSd(base);
+  } catch (err) { toast(err.message, true); }
+};
+$("#btnSdSave").onclick = async () => {
+  if (!sdOpenFile || sdOpenBinary) return;
+  try {
+    const r = await post("/api/storage/write", { path: sdOpenFile, content: $("#sdOut").value });
+    toast(`Gespeichert: ${r.path}`);
+  } catch (e) { toast(e.message, true); }
+};
+$("#btnSdDownload").onclick = () => {
+  if (!sdOpenFile) return;
+  const ta = $("#sdOut");
+  const blob = sdOpenBinary
+    ? new Blob([Uint8Array.from(atob(ta.dataset.b64 || ""), (c) => c.charCodeAt(0))])
+    : new Blob([ta.value], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = sdOpenFile.split("/").pop();
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("#btnSdDelete").onclick = async () => {
+  if (!sdOpenFile || !confirm(`${sdOpenFile} wirklich löschen?`)) return;
+  try {
+    await post("/api/storage/delete", { path: sdOpenFile, recursive: false });
+    toast("Gelöscht: " + sdOpenFile);
+    sdOpenFile = null;
+    $("#sdFileName").textContent = "Keine Datei geöffnet";
+    $("#sdOut").value = "";
+    ["#btnSdSave", "#btnSdDownload", "#btnSdDelete"].forEach((s) => { $(s).disabled = true; });
+    loadSd($("#sdPath").value || "/ext");
+  } catch (e) { toast(e.message, true); }
+};
+
+// ---------- Projekte umbenennen / löschen ----------
+async function renameCurrentProject() {
+  const appid = $("#projectSwitch").value || studioApp;
+  if (!appid) return toast("Kein Projekt ausgewählt.", true);
+  const name = prompt("Neuer Projektname:", appid);
+  if (!name) return;
+  try {
+    const r = await post("/api/projects/rename", { appid, name });
+    studioApp = r.appid;
+    await loadProjects();
+    await openProject(r.appid);
+    toast("Umbenannt in " + r.appid);
+  } catch (e) { toast(e.message, true); }
+}
+async function deleteCurrentProject() {
+  const appid = $("#projectSwitch").value || studioApp;
+  if (!appid) return toast("Kein Projekt ausgewählt.", true);
+  if (!confirm(`Projekt "${appid}" wirklich löschen?`)) return;
+  try {
+    await post("/api/projects/delete", { appid });
+    studioApp = "";
+    files = {};
+    renderTree();
+    $("#editor").value = "";
+    $("#projectSwitch").value = "";
+    await loadProjects();
+    toast("Projekt gelöscht");
+  } catch (e) { toast(e.message, true); }
+}
+$("#btnProjectRename").onclick = $("#btnProjectRenameCode").onclick = renameCurrentProject;
+$("#btnProjectDelete").onclick = $("#btnProjectDeleteCode").onclick = deleteCurrentProject;
+
+// Fernbedienungsliste beim Öffnen des Geräte-Tabs
+$("#views").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b && b.dataset.view === "device") { loadRemoteList(); if (hardwareConnected) loadTelemetry(); }
+});

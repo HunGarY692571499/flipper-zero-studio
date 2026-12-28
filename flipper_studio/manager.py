@@ -22,6 +22,13 @@ class FlipperManager:
         self.last_error: str | None = None
         self.last_failure: dict | None = None
         self.lock = threading.RLock()
+        # Auto-Reconnect: nach erfolgreicher Verbindung merken wir Port/Modus.
+        self.auto_reconnect = False
+        self.last_port: str | None = None
+        self.last_hw_mode = "usb"
+        self.connection_lost = False
+        self._last_reconnect_try = 0.0
+        self._port_seen = False
         self.connect(mode)
 
     # ---- Verbindung ----------------------------------------------------
@@ -62,6 +69,11 @@ class FlipperManager:
                     self.hardware.cli("device_info", timeout=5.0)
                     self.active = self.hardware
                     self.last_failure = None
+                    self.auto_reconnect = True
+                    self.connection_lost = False
+                    self.last_port = target
+                    self.last_hw_mode = hw_mode
+                    self._port_seen = os.path.exists(target)
                     return self.status()
                 except Exception as e:
                     self.last_error = f"{target}: {e}"
@@ -115,8 +127,49 @@ class FlipperManager:
                 "fix_command": diag.get("fix_command"), "diagnostics": diag}
 
     def disconnect(self) -> dict:
+        self.auto_reconnect = False
+        self.connection_lost = False
         st = self.connect("sandbox")
         return {**st, "ok": True, "disconnected": True}
+
+    def _drop_hardware(self) -> None:
+        if self.hardware:
+            try:
+                self.hardware.close()
+            except Exception:
+                pass
+        self.hardware = None
+        self.active = self.sandbox
+        self.connection_lost = True
+
+    def check_link(self) -> None:
+        """Erkennt ein abgezogenes Gerät und verbindet bei Rückkehr automatisch neu."""
+        import time
+        with self.lock:
+            if self.hardware is not None and self.active is self.hardware:
+                port = self.hardware.port
+                if os.path.exists(port):
+                    self._port_seen = True
+                elif self._port_seen and port.startswith("/dev/"):
+                    self.last_error = f"{port}: Verbindung verloren (Gerät abgezogen)."
+                    self._drop_hardware()
+                return
+            if not (self.auto_reconnect and self.connection_lost and self.last_port):
+                return
+            if time.time() - self._last_reconnect_try < 2.0:
+                return
+            self._last_reconnect_try = time.time()
+            if self.last_port.startswith("/dev/") and not os.path.exists(self.last_port):
+                return
+            try:
+                hw = SerialFlipperTransport(self.last_port, mode=self.last_hw_mode, serial_factory=self.serial_factory)
+                hw.cli("device_info", timeout=5.0)
+                self.hardware = hw
+                self.active = hw
+                self.connection_lost = False
+                self.last_error = None
+            except Exception as e:
+                self.last_error = f"{self.last_port}: Auto-Reconnect fehlgeschlagen: {e}"
 
     def diagnose(self, port: str | None = None) -> dict:
         existing = self.hardware if (self.hardware is not None and self.active is self.hardware) else None
@@ -133,6 +186,7 @@ class FlipperManager:
         return self.active is self.sandbox
 
     def status(self) -> dict:
+        self.check_link()
         cands = list_serial_candidates()
         info: dict
         try:
@@ -148,6 +202,9 @@ class FlipperManager:
             "ports": cands,
             "device": info,
             "last_error": self.last_error,
+            "connection_lost": self.connection_lost,
+            "auto_reconnect": self.auto_reconnect,
+            "last_port": self.last_port,
             "bluetooth_note": ("Flipper Zero Bluetooth ist BLE, nicht Bluetooth Classic. "
                                "Eine serielle BLE-Brücke (z. B. ble-serial) bereitstellen und FLIPPER_BT_PORT auf deren Port setzen."),
         }

@@ -718,3 +718,178 @@ def screen_pixels() -> dict:
 def event_log(limit: int = 50) -> dict:
     m = _mgr()
     return {**_mode(m), "events": m.sandbox.events[-limit:], "signals": m.sandbox.signals[-limit:]}
+
+
+# ---------------------------------------------------------------- Geräte-Telemetrie / Screenshot
+def _no_device(m) -> dict:
+    return {**_mode(m), "ok": False, "hardware": False, "error_code": "NO_DEVICE",
+            "error": "Kein Flipper verbunden — zuerst verbinden."}
+
+
+def _kv_lines(text: str) -> dict:
+    out = {}
+    for line in (text or "").splitlines():
+        if ":" in line:
+            k, _, v = line.partition(":")
+            out[k.strip()] = v.strip()
+    return out
+
+
+def device_telemetry() -> dict:
+    """Firmware, Akku und SD-Speicher des echten Flippers (CLI: device_info, power info, storage info /ext)."""
+    m = _mgr()
+    if m.is_sandbox:
+        return {**_no_device(m), "connection_lost": m.connection_lost}
+    hw = m.hardware
+    info = hw.device_info()
+    power_raw = hw.cli("power info")
+    storage_raw = hw.cli("storage info /ext")
+    power = _kv_lines(power_raw)
+    battery = None
+    for key in ("charge_level", "charge.level", "battery_level"):
+        if key in power:
+            try:
+                battery = int(float(power[key].rstrip("%")))
+            except ValueError:
+                pass
+            break
+    total = free = None
+    mt = re.search(r"(\d+)\s*([KMG]i?B)\s+total", storage_raw, re.I)
+    mf = re.search(r"(\d+)\s*([KMG]i?B)\s+free", storage_raw, re.I)
+    unit = {"kb": 1024, "kib": 1024, "mb": 1024 ** 2, "mib": 1024 ** 2, "gb": 1024 ** 3, "gib": 1024 ** 3}
+    if mt:
+        total = int(mt.group(1)) * unit.get(mt.group(2).lower(), 1)
+    if mf:
+        free = int(mf.group(1)) * unit.get(mf.group(2).lower(), 1)
+    sd_ok = "error" not in storage_raw.lower() and (total is not None or "label" in storage_raw.lower())
+    return {
+        **_mode(m), "ok": True, "hardware": True,
+        "name": info.get("hardware_name") or info.get("model"),
+        "firmware": info.get("firmware_origin_fork") or info.get("firmware"),
+        "version": info.get("firmware_version") or info.get("version"),
+        "build_date": info.get("firmware_build_date"),
+        "battery_percent": battery,
+        "battery_state": power.get("charge_state") or power.get("charge.state"),
+        "sd_present": sd_ok,
+        "sd_total_bytes": total,
+        "sd_free_bytes": free,
+        "port": hw.port,
+    }
+
+
+def device_screenshot() -> dict:
+    """Echter 128x64-Screenshot vom Flipper-Display über den RPC-Screen-Stream."""
+    m = _mgr()
+    if m.is_sandbox:
+        return _no_device(m)
+    from . import rpc
+    try:
+        shot = rpc.capture_screen(m.hardware)
+    except Exception as e:
+        return {**_mode(m), "ok": False, "hardware": True, "error": f"Screenshot fehlgeschlagen: {e}"}
+    loader = ""
+    try:
+        loader = m.hardware.cli("loader info")
+    except Exception:
+        pass
+    return {**_mode(m), "ok": True, "hardware": True, "source": "device", "width": 128, "height": 64,
+            "pixels": shot["pixels"], "loader": loader}
+
+
+def device_reboot(confirm: bool = False) -> dict:
+    m = _mgr()
+    if m.is_sandbox:
+        return _no_device(m)
+    if not confirm:
+        return {**_mode(m), "ok": False, "error": "Neustart braucht confirm=true."}
+    try:
+        m.hardware.ser.write(b"power reboot\r")
+    except Exception as e:
+        return {**_mode(m), "ok": False, "error": str(e)}
+    m.connection_lost = True
+    m.auto_reconnect = True
+    m.last_port = m.hardware.port
+    m.last_hw_mode = m.hardware.mode
+    try:
+        m.hardware.close()
+    except Exception:
+        pass
+    m.hardware = None
+    m.active = m.sandbox
+    return {"ok": True, "rebooting": True, "note": "Flipper startet neu. Auto-Reconnect verbindet ihn danach wieder."}
+
+
+# ---------------------------------------------------------------- IR-Bibliothek (lernen, speichern, laden)
+def _cli_to_le_bytes(value: str) -> str:
+    """CLI-Hex '7F00' -> Dateiformat '00 7F 00 00' (little endian, 4 Byte)."""
+    num = int(str(value).replace(" ", "") or "0", 16)
+    return " ".join(f"{(num >> (8 * i)) & 0xFF:02X}" for i in range(4))
+
+
+def ir_library() -> dict:
+    """Alle .ir-Dateien unter /ext/infrared/ (eingebaute Blaupunkt-Fernbedienung immer verfügbar)."""
+    m = _mgr()
+    files = []
+    if not m.is_sandbox:
+        try:
+            for e in m.active.storage_list("/ext/infrared"):
+                name = e.get("name") if isinstance(e, dict) else str(e)
+                if name and name.lower().endswith(".ir"):
+                    files.append("/ext/infrared/" + name)
+        except Exception:
+            pass
+    return {**_mode(m), "ok": True, "hardware": not m.is_sandbox,
+            "presets": [{"id": k, "title": v["title"], "file": "/ext/infrared/" + v["file"]} for k, v in IR_PRESETS.items()],
+            "files": sorted(files)}
+
+
+def ir_file_buttons(file: str) -> dict:
+    """Signale einer .ir-Datei als sendbare Tasten (CLI-Hex)."""
+    m = _mgr()
+    if m.is_sandbox:
+        return _no_device(m)
+    if not file.startswith("/"):
+        file = "/ext/infrared/" + file
+    text = m.active.storage_read(file).decode("utf-8", "replace")
+    buttons = []
+    for sig in parse_ir_file(text):
+        if sig.get("type") == "raw":
+            buttons.append({"name": sig.get("name"), "label": sig.get("name"), "raw": True})
+            continue
+        proto = sig.get("protocol", "NEC")
+        addr = _cli_hex(sig.get("address", "00"))
+        cmd = _cli_hex(sig.get("command", "00"))
+        buttons.append({"name": sig.get("name"), "label": sig.get("name"), "protocol": proto,
+                        "address": addr, "command": cmd, "cli": f"ir tx {proto} {addr} {cmd}"})
+    return {**_mode(m), "ok": True, "file": file, "buttons": buttons}
+
+
+def ir_build_file(signals: list[dict]) -> str:
+    lines = ["Filetype: IR signals file", "Version: 1"]
+    for i, s in enumerate(signals, 1):
+        name = re.sub(r"[^A-Za-z0-9_+-]+", "_", str(s.get("name") or f"Signal_{i}")) or f"Signal_{i}"
+        lines += ["#", f"name: {name}", "type: parsed", f"protocol: {s.get('protocol', 'NEC')}",
+                  f"address: {_cli_to_le_bytes(s.get('address', '00'))}",
+                  f"command: {_cli_to_le_bytes(s.get('command', '00'))}"]
+    return "\n".join(lines) + "\n"
+
+
+def ir_save_signals(filename: str, signals: list[dict], content: str | None = None) -> dict:
+    """Speichert gelernte Signale (oder eine hochgeladene .ir-Datei) nach /ext/infrared/."""
+    m = _mgr()
+    if m.is_sandbox:
+        return _no_device(m)
+    if content is not None:
+        if not content.lstrip().startswith("Filetype: IR signals file"):
+            raise ActionError("Inhalt ist keine Flipper-.ir-Datei (Kopf 'Filetype: IR signals file' fehlt).")
+        text = content
+    else:
+        if not signals:
+            raise ActionError("Keine Signale zum Speichern.")
+        text = ir_build_file(signals)
+    fname = _safe_name(filename or "Gelernt", ".ir")
+    _ensure_dir(m, "/ext/infrared")
+    path = f"/ext/infrared/{fname}"
+    n = m.active.storage_write(path, text)
+    return {**_mode(m), "ok": True, "path": path, "bytes": n,
+            "signals": [s.get("name") for s in parse_ir_file(text)]}

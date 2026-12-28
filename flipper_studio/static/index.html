@@ -30,7 +30,11 @@
     <aside class="chat glass">
       <div class="chat-head">
         <h1>App beschreiben</h1>
-        <select id="projectSwitch" aria-label="Projekt"><option value="">Neues Projekt</option></select>
+        <div class="proj-tools">
+          <select id="projectSwitch" aria-label="Projekt"><option value="">Neues Projekt</option></select>
+          <button id="btnProjectRename" title="Projekt umbenennen" aria-label="Projekt umbenennen">Umbenennen</button>
+          <button id="btnProjectDelete" class="danger" title="Projekt löschen" aria-label="Projekt löschen">Löschen</button>
+        </div>
       </div>
       <div class="chips" id="starterChips">
         <button data-prompt="Herzfrequenz-App">Herzfrequenz-App</button>
@@ -75,7 +79,14 @@
         <a class="btnlink" id="btnExport" href="#">ZIP laden</a>
         <button id="btnCompanion" class="hidden">Companion öffnen</button>
       </div>
-      <p class="stage-caption" id="previewCaption">Live-Display · App-Vorschau</p>
+      <div class="stage-tools">
+        <div class="seg" id="displayMode" role="tablist" aria-label="Display-Quelle">
+          <button data-display="preview" class="active">App-Vorschau</button>
+          <button data-display="device">Live vom Gerät</button>
+        </div>
+        <span class="tele" id="hudTelemetry">Kein Gerät verbunden</span>
+      </div>
+      <p class="stage-caption" id="previewCaption">Live-Display · App-Vorschau · Tasten: Pfeile, Enter = OK, Esc/Backspace = Zurück</p>
     </section>
   </section>
 
@@ -131,14 +142,34 @@
           </div>
         </div>
         <pre class="console compact" id="cliOut">Bereit.</pre>
+
+        <h3 class="sub">Gerätestatus</h3>
+        <div class="tele-grid" id="telemetryGrid">
+          <div><small>Firmware</small><b id="teleFw">—</b></div>
+          <div><small>Akku</small><b id="teleBat">—</b></div>
+          <div><small>SD-Karte</small><b id="teleSd">—</b></div>
+          <div><small>Port</small><b id="telePort">—</b></div>
+        </div>
+        <div class="row">
+          <button id="btnTelemetry">Status aktualisieren</button>
+          <button id="btnScreenshot">Screenshot vom Gerät</button>
+          <button id="btnReboot" class="danger">Flipper neu starten</button>
+        </div>
+        <label class="check"><input type="checkbox" id="autoReconnect" checked> Automatisch neu verbinden, wenn der Flipper wieder auftaucht</label>
         <dl class="kv hidden" id="deviceInfo"></dl>
       </div>
 
       <div class="glass panel device-col">
         <header class="col-head">
           <span class="step-no">2</span>
-          <div><h2>Blaupunkt TV Infrarot &amp; SD-Karte</h2><p class="muted">Jede Taste sendet ihren Code direkt per <code>ir tx</code> über den Flipper.</p></div>
+          <div><h2>Infrarot-Fernbedienungen</h2><p class="muted">Jede Taste sendet ihren Code direkt per <code>ir tx</code> über den Flipper.</p></div>
         </header>
+
+        <div class="row remote-pick">
+          <label class="lbl" for="remoteSelect">Fernbedienung</label>
+          <select id="remoteSelect"><option value="blaupunkt">Blaupunkt TV (eingebaut)</option></select>
+          <button id="btnRemoteRefresh">Liste aktualisieren</button>
+        </div>
 
         <div id="irGuard" class="notice hidden">
           <span>Kein Flipper verbunden — zuerst oben verbinden, damit echte IR-Signale gesendet werden.</span>
@@ -158,14 +189,119 @@
         <h3 class="sub">IR-Sendeprotokoll</h3>
         <ol class="ir-log" id="irLog"><li class="muted">Noch nichts gesendet.</li></ol>
 
-        <h3 class="sub">SD-Karte</h3>
+        <h3 class="sub">IR lernen &amp; eigene Fernbedienungen</h3>
         <div class="row">
+          <button id="btnIrLearn">Signal empfangen (5 s)</button>
+          <input id="learnName" placeholder="Name, z. B. Power">
+          <input id="learnFile" placeholder="Datei, z. B. Wohnzimmer_TV">
+          <button id="btnIrLearnSave">Als .ir speichern</button>
+        </div>
+        <ol class="ir-log learned" id="learnedList"><li class="muted">Noch kein Signal empfangen. Flipper auf die Fernbedienung richten und Taste drücken.</li></ol>
+        <div class="row">
+          <label class="btnlink filebtn">Eigene .ir-Datei hochladen<input type="file" id="irUpload" accept=".ir" hidden></label>
+          <button id="btnIrDeployBlaupunkt">Blaupunkt-Preset auf SD installieren</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass panel tools-panel">
+      <header class="col-head">
+        <span class="step-no">3</span>
+        <div><h2>Geräte-Werkzeuge</h2><p class="muted">SD-Karte, NFC, RFID, Sub-GHz, GPIO, BadUSB und ESP32 direkt über den verbundenen Flipper.</p></div>
+      </header>
+      <div class="seg tool-tabs" id="toolTabs">
+        <button data-tool="sd" class="active">SD-Karte</button>
+        <button data-tool="nfc">NFC / RFID</button>
+        <button data-tool="subghz">Sub-GHz</button>
+        <button data-tool="esp">GPIO / ESP32</button>
+        <button data-tool="fw">Firmware</button>
+      </div>
+
+      <div class="tool active" id="tool-sd">
+        <div class="row">
+          <button id="btnSdUp" title="Eine Ebene höher">↑</button>
           <input id="sdPath" value="/ext">
           <button id="btnSd">Öffnen</button>
+          <button id="btnSdMkdir">Neuer Ordner</button>
+          <label class="btnlink filebtn">Hochladen<input type="file" id="sdUpload" hidden></label>
         </div>
-        <div class="sd" id="sdList"></div>
-        <pre class="console compact" id="sdOut"></pre>
+        <div class="sd-layout">
+          <div class="sd" id="sdList"></div>
+          <div class="sd-editor">
+            <div class="row between"><strong id="sdFileName">Keine Datei geöffnet</strong>
+              <span class="row"><button id="btnSdSave" disabled>Speichern</button><button id="btnSdDownload" disabled>Herunterladen</button><button id="btnSdDelete" class="danger" disabled>Löschen</button></span></div>
+            <textarea id="sdOut" class="console compact" spellcheck="false" placeholder="Datei links anklicken, um sie zu lesen oder zu bearbeiten."></textarea>
+          </div>
+        </div>
       </div>
+
+      <div class="tool" id="tool-nfc">
+        <div class="row">
+          <button class="primary" id="btnNfcRead">NFC lesen</button>
+          <input id="nfcSaveAs" placeholder="Speichern als, z. B. mein_tag">
+          <button id="btnRfidRead">125-kHz-RFID lesen</button>
+        </div>
+        <div class="row">
+          <select id="nfcFileSelect"><option value="">Gespeicherte .nfc-Datei wählen</option></select>
+          <button id="btnNfcRefresh">Liste aktualisieren</button>
+          <button id="btnNfcEmulate">Emulieren (5 s)</button>
+          <button id="btnNfcShow">Anzeigen</button>
+        </div>
+      </div>
+
+      <div class="tool" id="tool-subghz">
+        <div class="row">
+          <label class="lbl" for="subFreq">Frequenz</label>
+          <select id="subFreq">
+            <option value="433920000">433,92 MHz</option>
+            <option value="868350000">868,35 MHz</option>
+            <option value="315000000">315 MHz</option>
+                      </select>
+          <button class="primary" id="btnSubRx">Empfangen (5 s)</button>
+          <select id="subFileSelect"><option value="">Gespeicherte .sub-Datei wählen</option></select>
+          <button id="btnSubRefresh">Liste aktualisieren</button>
+        </div>
+        <div class="row">
+          <input id="subKey" placeholder="Key 3 Byte hex, z. B. 1A2B3C">
+          <label class="check"><input type="checkbox" id="subLegal"> Ich sende nur auf erlaubter Frequenz an mein eigenes Gerät</label>
+          <button id="btnSubTx">Key senden</button>
+          <button id="btnSubTxFile">Gewählte .sub senden</button>
+        </div>
+        <p class="muted small">Sub-GHz-Senden ist regional reguliert. Ohne Bestätigung wird nichts gesendet.</p>
+      </div>
+
+      <div class="tool" id="tool-esp">
+        <div class="row">
+          <label class="lbl" for="gpioPin">GPIO-Pin</label>
+          <select id="gpioPin"><option>PA7</option><option>PA6</option><option>PA4</option><option>PB3</option><option>PB2</option><option>PC3</option><option>PC1</option><option>PC0</option></select>
+          <button id="btnGpioRead">Lesen</button>
+          <button id="btnGpioHigh">HIGH</button>
+          <button id="btnGpioLow">LOW</button>
+          <button id="btnGpio5vOn">5V an</button>
+          <button id="btnGpio5vOff">5V aus</button>
+        </div>
+        <div class="row">
+          <select id="espFirmware"><option value="marauder">ESP32 Wi-Fi Marauder</option><option value="blackmagic">Blackmagic</option></select>
+          <input id="espPort" value="/dev/ttyUSB0">
+          <button id="btnEspPlan">Flash-Plan anzeigen</button>
+          <input id="espText" placeholder="UART-Befehl an ESP32">
+          <button id="btnEspUart">Per UART senden</button>
+        </div>
+        <div class="row">
+          <input id="badusbName" placeholder="BadUSB-Dateiname">
+          <button id="btnBadusb">DuckyScript nach /ext/badusb ablegen</button>
+        </div>
+        <textarea id="badusbScript" class="console compact" spellcheck="false" placeholder="REM Wird nur gespeichert, nie automatisch ausgeführt."></textarea>
+      </div>
+
+      <div class="tool" id="tool-fw">
+        <div class="row">
+          <button id="btnFwCheck">Aktuelle Firmware-Versionen prüfen</button>
+          <span class="muted small">Prüft Official, Momentum und Unleashed. Installiert nichts.</span>
+        </div>
+      </div>
+
+      <pre class="console compact" id="toolOut">Bereit.</pre>
     </div>
   </section>
 
@@ -188,6 +324,10 @@
         <h2>Dateien</h2>
         <div id="fileTree" class="filetree"></div>
         <a id="btnExportCode" class="btnlink" href="#">ZIP laden</a>
+        <div class="row proj-side">
+          <button id="btnProjectRenameCode">Umbenennen</button>
+          <button id="btnProjectDeleteCode" class="danger">Löschen</button>
+        </div>
       </aside>
       <div class="glass panel editor-panel">
         <div class="row between">
