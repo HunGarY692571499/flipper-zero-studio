@@ -88,6 +88,16 @@ TOOLS: list[dict] = [
      "inputSchema": _schema({"limit": I})},
     {"name": "flipper_ai_providers", "description": "KI-Anbieter und Abo-CLIs: action=list|use|update|test. Schlüssel werden nur maskiert zurückgegeben.",
      "inputSchema": _schema({"action": S, "provider": S, "api_key": S, "model": S, "base_url": S})},
+    {"name": "generate_flipper_media", "description": "Erzeugt 128x64 1-Bit Flipper-Grafik oder Animation aus einer Beschreibung (lokal, ohne API-Key). kind=image|video|auto, scene optional, frames 1-48.",
+     "inputSchema": _schema({"prompt": S, "kind": S, "scene": S, "frames": I, "seed": I})},
+    {"name": "compose_flipper_music", "description": "Komponiert lokal (ohne API-Key) eine monophone Melodie für den Flipper-Piezo im Flipper Music Format (.fmf). style, mood, bpm, bars 4-16, seed.",
+     "inputSchema": _schema({"prompt": S, "style": S, "mood": S, "bpm": I, "bars": I, "seed": I, "preset": S})},
+    {"name": "flipper_media_upload", "description": "Schreibt 128x64-Frames als Flipper-Animationspaket (frame_N.bm + meta.txt) nach /ext/dolphin/<name>/ (target=dolphin) oder /ext/apps_data/flipper_studio/<name>/ (target=assets).",
+     "inputSchema": _schema({"frames": {"type": "array"}, "name": S, "fps": I, "target": S}, ["frames"])},
+    {"name": "flipper_music_save", "description": "Speichert eine .fmf-Datei nach /ext/music_player/<name>.fmf. play=true öffnet zusätzlich den Music Player.",
+     "inputSchema": _schema({"fmf": S, "name": S, "play": B}, ["fmf"])},
+    {"name": "flipper_device_telemetry", "description": "Firmware, Akku und SD-Speicher des echten Flippers (nur mit Hardware).",
+     "inputSchema": _schema({})},
     {"name": "flipper_ai_vibecode", "description": "Erzeugt oder verfeinert aus einer Beschreibung ein mehrteiliges Flipper-Projekt (application.fam, main.c, optional companion/) und startet die VM-Vorschau.",
      "inputSchema": _schema({"prompt": S, "appid": S, "provider": S}, ["prompt"])},
 ]
@@ -107,40 +117,28 @@ def _ai_vibecode(prompt: str, appid: str = "", provider: str = "") -> dict:
     from . import vibecoder
     return vibecoder.vibecode(prompt, appid=appid or None, provider=provider or None)
 
+def _gen_media(prompt: str = "", kind: str = "auto", scene: str = "", frames: int | None = None,
+               seed: int | None = None) -> dict:
+    from . import media_studio
+    return media_studio.generate(prompt, kind=kind, scene=scene, frames=frames, seed=seed)
 
-HANDLERS: dict[str, Callable[..., Any]] = {
-    "flipper_status": actions.status,
-    "flipper_connect": actions.connect,
-    "flipper_cli": actions.cli,
-    "flipper_storage_list": actions.storage_list,
-    "flipper_storage_read": actions.storage_read,
-    "flipper_storage_write": actions.storage_write,
-    "flipper_storage_delete": actions.storage_delete,
-    "flipper_storage_mkdir": actions.storage_mkdir,
-    "flipper_ir_send": actions.ir_send,
-    "flipper_ir_receive": actions.ir_receive,
-    "flipper_ir_install_preset": actions.ir_install_preset,
-    "flipper_ir_list_signals": actions.ir_list_signals,
-    "flipper_nfc_read": actions.nfc_read,
-    "flipper_nfc_write_file": actions.nfc_write_file,
-    "flipper_nfc_emulate": actions.nfc_emulate,
-    "flipper_rfid_read": actions.rfid_read,
-    "flipper_subghz_scan": actions.subghz_scan,
-    "flipper_subghz_tx": actions.subghz_tx,
-    "flipper_badusb_deploy": actions.badusb_deploy,
-    "flipper_gpio_control": actions.gpio_control,
-    "flipper_esp32_flash_plan": actions.esp32_flash_plan,
-    "flipper_esp32_uart": actions.esp32_uart,
-    "flipper_app_scaffold": actions.app_scaffold,
-    "flipper_app_build": actions.app_build,
-    "flipper_app_run_sandbox": actions.app_run_sandbox,
-    "flipper_app_deploy_and_run": actions.app_deploy_and_run,
-    "flipper_firmware_check": actions.firmware_check,
-    "flipper_screen_and_input": actions.screen_and_input,
-    "flipper_event_log": actions.event_log,
-    "flipper_ai_providers": _ai_providers,
-    "flipper_ai_vibecode": _ai_vibecode,
-}
+
+def _compose_music(prompt: str = "", style: str = "", mood: str = "", bpm: int | None = None,
+                  bars: int = 8, seed: int | None = None, preset: str = "") -> dict:
+    from . import music_studio
+    if preset and preset in music_studio.PRESETS:
+        return music_studio.preset(preset)
+    return music_studio.compose(prompt, style=style, mood=mood, bpm=bpm, bars=bars, seed=seed)
+
+
+def _media_upload(frames: list, name: str = "studio_anim", fps: int = 8, target: str = "dolphin") -> dict:
+    from . import media_studio
+    return media_studio.upload_to_flipper(frames, name=name, fps=fps, target=target)
+
+
+def _music_save(fmf: str, name: str = "flipper_track", play: bool = False) -> dict:
+    from . import music_studio
+    return music_studio.play_on_flipper(fmf, name) if play else music_studio.save_to_flipper(fmf, name)
 
 
 def call_tool(name: str, arguments: dict | None) -> dict:
@@ -229,3 +227,43 @@ def serve_stdio() -> None:
         if resp is not None:
             stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
             stdout.flush()
+
+
+HANDLERS: dict[str, Callable[..., Any]] = {
+    "flipper_status": actions.status,
+    "flipper_connect": actions.connect,
+    "flipper_cli": actions.cli,
+    "flipper_storage_list": actions.storage_list,
+    "flipper_storage_read": actions.storage_read,
+    "flipper_storage_write": actions.storage_write,
+    "flipper_storage_delete": actions.storage_delete,
+    "flipper_storage_mkdir": actions.storage_mkdir,
+    "flipper_ir_send": actions.ir_send,
+    "flipper_ir_receive": actions.ir_receive,
+    "flipper_ir_install_preset": actions.ir_install_preset,
+    "flipper_ir_list_signals": actions.ir_list_signals,
+    "flipper_nfc_read": actions.nfc_read,
+    "flipper_nfc_write_file": actions.nfc_write_file,
+    "flipper_nfc_emulate": actions.nfc_emulate,
+    "flipper_rfid_read": actions.rfid_read,
+    "flipper_subghz_scan": actions.subghz_scan,
+    "flipper_subghz_tx": actions.subghz_tx,
+    "flipper_badusb_deploy": actions.badusb_deploy,
+    "flipper_gpio_control": actions.gpio_control,
+    "flipper_esp32_flash_plan": actions.esp32_flash_plan,
+    "flipper_esp32_uart": actions.esp32_uart,
+    "flipper_app_scaffold": actions.app_scaffold,
+    "flipper_app_build": actions.app_build,
+    "flipper_app_run_sandbox": actions.app_run_sandbox,
+    "flipper_app_deploy_and_run": actions.app_deploy_and_run,
+    "flipper_firmware_check": actions.firmware_check,
+    "flipper_screen_and_input": actions.screen_and_input,
+    "flipper_event_log": actions.event_log,
+    "flipper_ai_providers": _ai_providers,
+    "flipper_ai_vibecode": _ai_vibecode,
+    "generate_flipper_media": _gen_media,
+    "compose_flipper_music": _compose_music,
+    "flipper_media_upload": _media_upload,
+    "flipper_music_save": _music_save,
+    "flipper_device_telemetry": actions.device_telemetry,
+}

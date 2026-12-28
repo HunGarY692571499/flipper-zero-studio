@@ -6,6 +6,7 @@
 <title>Flipper Zero Studio</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%2307080b%22/><rect x=%226%22 y=%2211%22 width=%2220%22 height=%2210%22 rx=%223%22 fill=%22%23ff8c00%22/></svg>">
 <link rel="stylesheet" href="/static/masterclass.css">
+<link rel="stylesheet" href="/static/studios.css">
 </head>
 <body>
 <header class="topbar">
@@ -15,6 +16,9 @@
   </div>
   <nav class="views" id="views">
     <button data-view="studio" class="active">Studio</button>
+    <button data-view="media">Grafik &amp; Video</button>
+    <button data-view="music">Musik</button>
+    <button data-view="chat">Agent-Chat</button>
     <button data-view="device">Gerät &amp; IR</button>
     <button data-view="providers">API &amp; Anbieter</button>
     <button data-view="code">Code &amp; MCP</button>
@@ -348,7 +352,208 @@
       </aside>
     </div>
   </section>
+  <section class="view" id="view-media">
+    <div class="studio-grid">
+      <aside class="glass panel studio-side">
+        <header class="studio-head"><h1>Grafik &amp; Video</h1><p class="muted">128×64 1-Bit für das Flipper-Display. Läuft komplett lokal, KI optional.</p></header>
+        <div class="seg" id="mediaTabs">
+          <button data-mtab="gen" class="active">Agent</button>
+          <button data-mtab="upload">Upload</button>
+        </div>
+        <div id="mediaGenPane" class="studio-pane">
+          <label class="fld">Beschreibung
+            <textarea id="mediaPrompt" rows="3" placeholder="z. B. Cyberpunk Delfin schwimmt durch Matrix-Regen"></textarea>
+          </label>
+          <div class="chips" id="mediaChips">
+            <button data-prompt="Cyberpunk Delfin schwimmt durch Matrix-Regen">Delfin</button>
+            <button data-prompt="Pulsierendes Herz mit EKG">Herz</button>
+            <button data-prompt="Retro Raumschiff-Flug">Raumschiff</button>
+            <button data-prompt="Totenkopf glitcht">Glitch-Skull</button>
+            <button data-prompt="Matrix-Regen">Matrix</button>
+            <button data-prompt="Equalizer zur Musik">Equalizer</button>
+            <button data-prompt="3D Wireframe Würfel">Würfel</button>
+            <button data-prompt="Logo mit Laufschrift &quot;2B&quot;">Banner</button>
+          </div>
+          <div class="fld-row">
+            <label class="fld">Art
+              <select id="mediaKind"><option value="video">Animation / Video</option><option value="image">Einzelbild</option><option value="auto">Automatisch</option></select>
+            </label>
+            <label class="fld">Szene
+              <select id="mediaScene"><option value="">Automatisch</option></select>
+            </label>
+            <label class="fld">Frames
+              <input id="mediaFrames" type="number" min="1" max="48" value="16">
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" id="mediaUseAi"> KI-Anbieter für Szenenwahl nutzen (optional)</label>
+          <button class="primary wide" id="btnMediaGenerate">Generieren</button>
+        </div>
+        <div id="mediaUploadPane" class="studio-pane hidden">
+          <label class="drop" id="mediaDrop">
+            <input type="file" id="mediaFile" accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mkv">
+            <strong>Bild, GIF oder Video wählen</strong>
+            <span class="muted small" id="mediaFormats">PNG, JPG, WEBP, GIF, MP4, WebM</span>
+          </label>
+          <div class="fld-row">
+            <label class="fld">Dithering
+              <select id="mediaDither"><option value="floyd">Floyd-Steinberg</option><option value="ordered">Ordered</option><option value="threshold">Threshold</option></select>
+            </label>
+            <label class="fld">Kontrast
+              <input id="mediaContrast" type="range" min="0.4" max="2.5" step="0.1" value="1">
+            </label>
+            <label class="fld">FPS
+              <input id="mediaUpFps" type="number" min="2" max="15" value="8">
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" id="mediaUpInvert"> Invertieren</label>
+          <button class="primary wide" id="btnMediaConvert">In Flipper-Grafik umwandeln</button>
+        </div>
+        <p class="studio-status" id="mediaStatus">Noch keine Grafik. Beschreibe ein Bild oder eine Animation.</p>
+      </aside>
+
+      <section class="studio-stage">
+        <div class="flipper real studio-flipper">
+          <img class="flipper-photo" src="/static/flipper-real.png" alt="Flipper Zero" draggable="false">
+          <div class="lcd" style="left:27.969%;top:25.694%;width:31.562%;height:32.917%">
+            <canvas id="mediaOled" width="128" height="64" aria-label="Flipper-Display 128 mal 64"></canvas>
+            <div class="pixel-grid" aria-hidden="true"></div>
+            <div class="glass-reflect" aria-hidden="true"></div>
+          </div>
+          <span class="status-led" aria-hidden="true"></span>
+        </div>
+        <div class="player glass">
+          <button class="primary" id="btnMediaPlay">Pause</button>
+          <input type="range" id="mediaScrub" min="0" max="0" value="0" aria-label="Frame">
+          <span class="mono" id="mediaFrameLabel">0 / 0</span>
+          <label class="inline">FPS <input type="number" id="mediaFps" min="1" max="15" value="8"></label>
+          <label class="inline"><input type="checkbox" id="mediaInvert"> Invert</label>
+        </div>
+        <div class="actionbar glass studio-actions">
+          <button id="btnMediaXbm">Als XBM/C-Header exportieren</button>
+          <button id="btnMediaZip">Animationspaket (.zip) laden</button>
+          <button id="btnMediaFlipper" class="primary">Auf Flipper laden</button>
+        </div>
+        <p class="stage-caption" id="mediaCaption">Live-Player · 128×64 · 1-Bit</p>
+      </section>
+    </div>
+  </section>
+
+  <section class="view" id="view-music">
+    <div class="studio-grid music-grid">
+      <aside class="glass panel studio-side">
+        <header class="studio-head"><h1>Musik</h1><p class="muted">Lokales Kompositionsmodell für den Flipper-Piezo. Ergebnis im Flipper Music Format (.fmf).</p></header>
+        <label class="fld">Beschreibung
+          <textarea id="musicPrompt" rows="2" placeholder="z. B. treibender Cyberpunk-Track für ein Hacker-Menü"></textarea>
+        </label>
+        <div class="fld-row">
+          <label class="fld">Stil
+            <select id="musicStyle"><option value="">Aus Beschreibung</option></select>
+          </label>
+          <label class="fld">Stimmung
+            <select id="musicMood"><option value="">Aus Beschreibung</option></select>
+          </label>
+        </div>
+        <div class="fld-row">
+          <label class="fld">BPM
+            <input id="musicBpm" type="number" min="40" max="260" placeholder="Auto">
+          </label>
+          <label class="fld">Takte
+            <input id="musicBars" type="number" min="4" max="16" value="8">
+          </label>
+          <label class="fld">Seed
+            <input id="musicSeed" type="number" placeholder="Auto">
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="musicUseAi"> KI-Boost nutzen, falls ein Anbieter aktiv ist</label>
+        <button class="primary wide" id="btnMusicCompose">Komponieren</button>
+        <div class="preset-block">
+          <span class="muted small">Flipper-Klassiker</span>
+          <div class="chips" id="musicPresets"></div>
+        </div>
+        <p class="studio-status" id="musicStatus">Noch kein Track. Beschreibe die Musik oder wähle einen Klassiker.</p>
+      </aside>
+
+      <section class="studio-stage music-stage">
+        <div class="flipper real studio-flipper">
+          <img class="flipper-photo" src="/static/flipper-real.png" alt="Flipper Zero" draggable="false">
+          <div class="lcd" style="left:27.969%;top:25.694%;width:31.562%;height:32.917%">
+            <canvas id="musicOled" width="128" height="64" aria-label="Flipper-Display 128 mal 64"></canvas>
+            <div class="pixel-grid" aria-hidden="true"></div>
+            <div class="glass-reflect" aria-hidden="true"></div>
+          </div>
+          <span class="status-led" aria-hidden="true"></span>
+        </div>
+        <div class="player glass">
+          <button class="primary" id="btnMusicPlay">Play</button>
+          <button id="btnMusicStop">Stop</button>
+          <span class="mono now-note" id="musicNow">–</span>
+          <span class="muted small" id="musicMeta"></span>
+        </div>
+        <div class="music-edit glass">
+          <div class="row between">
+            <strong>.fmf</strong>
+            <span class="small" id="musicValid"></span>
+          </div>
+          <textarea id="musicFmf" spellcheck="false" rows="7" aria-label="Flipper Music Format"></textarea>
+          <div class="note-grid" id="musicNotes"></div>
+          <div class="fld-row name-row">
+            <label class="fld">Dateiname
+              <input id="musicName" value="flipper_track">
+            </label>
+          </div>
+          <div class="actionbar studio-actions">
+            <button id="btnMusicValidate">Prüfen</button>
+            <button id="btnMusicDownload">.fmf laden</button>
+            <button id="btnMusicSave">Auf Flipper speichern</button>
+            <button id="btnMusicDevice" class="primary">Auf Flipper abspielen</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="view" id="view-chat">
+    <div class="chat-grid">
+      <aside class="glass panel chat-side">
+        <header class="studio-head"><h1>Agent-Chat</h1><p class="muted">Flipper-Agent mit direktem Zugriff auf die MCP-Tools.</p></header>
+        <dl class="kv" id="chatStatus">
+          <div><dt>MCP-Tools</dt><dd id="chatToolCount">–</dd></div>
+          <div><dt>Flipper</dt><dd id="chatDevice">–</dd></div>
+          <div><dt>KI-Anbieter</dt><dd id="chatProvider">–</dd></div>
+        </dl>
+        <span class="muted small">Schnellaktionen</span>
+        <div class="quick" id="chatQuick">
+          <button data-msg="status">Status &amp; Akku</button>
+          <button data-msg="blaupunkt power">Blaupunkt Power</button>
+          <button data-msg="sd liste /ext">SD-Karte (/ext)</button>
+          <button data-msg="komponiere cyberpunk track">Cyberpunk-Track</button>
+          <button data-msg="erzeuge delphin animation">Delfin-Animation</button>
+          <button data-msg="welche mcp tools gibt es">MCP-Tools listen</button>
+        </div>
+        <div class="chat-preview hidden" id="chatPreview">
+          <span class="muted small" id="chatPreviewLabel"></span>
+          <canvas id="chatOled" width="128" height="64"></canvas>
+          <button id="btnChatOpenStudio">Im Studio öffnen</button>
+        </div>
+      </aside>
+      <section class="glass panel chatroom">
+        <div class="row between chatroom-head">
+          <strong>Flipper-Agent</strong>
+          <button id="btnChatClear">Chat leeren</button>
+        </div>
+        <div class="chat-log" id="chatLog">
+          <p class="empty">Schreib dem Flipper-Agenten. Er führt MCP-Tools direkt aus – auch ohne API-Key.</p>
+        </div>
+        <form class="composer" id="chatForm">
+          <input id="chatInput" autocomplete="off" placeholder="z. B. komponiere cyberpunk track">
+          <button class="primary" type="submit" id="btnChatSend">Senden</button>
+        </form>
+      </section>
+    </div>
+  </section>
+
 </main>
+
 
 <div class="drawer hidden" id="companionDrawer">
   <div class="drawer-head"><strong>Companion</strong><button id="btnCompanionClose">Schließen</button></div>
@@ -391,5 +596,6 @@
 
 <div class="toast" id="toast"></div>
 <script src="/static/masterclass.js"></script>
+<script src="/static/studios.js"></script>
 </body>
 </html>

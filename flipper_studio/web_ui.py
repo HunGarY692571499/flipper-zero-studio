@@ -661,6 +661,172 @@ async def api_project_rename(request: Request):
         return _err(e)
 
 
+
+
+# ================================================================ Neue Studios
+def _download(data: bytes, filename: str, media_type: str):
+    from fastapi.responses import Response
+    return Response(content=data, media_type=media_type,
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/media/scenes")
+def api_media_scenes():
+    from . import media_studio
+    return media_studio.scenes()
+
+
+@app.post("/api/media/generate")
+async def api_media_generate(request: Request):
+    from . import media_studio
+    b = await _body(request)
+    try:
+        return await run_in_threadpool(
+            media_studio.generate, b.get("prompt", ""), b.get("kind", "auto"), b.get("scene", ""),
+            b.get("frames"), b.get("seed"), bool(b.get("use_ai")), b.get("provider") or None)
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/media/convert")
+async def api_media_convert(request: Request):
+    import base64
+    from . import media_studio
+    b = await _body(request)
+    try:
+        raw = base64.b64decode(b.get("data_b64", "") or "", validate=False)
+        if len(raw) > 80 * 1024 * 1024:
+            raise media_studio.MediaError("Datei ist größer als 80 MB.")
+        return await run_in_threadpool(
+            media_studio.convert_upload, raw, b.get("filename", ""), b.get("dither", "floyd"),
+            float(b.get("contrast", 1.0) or 1.0), bool(b.get("invert")), int(b.get("fps", 8) or 8),
+            int(b.get("max_frames", 32) or 32), int(b.get("threshold", 128) or 128))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/media/export")
+async def api_media_export(request: Request):
+    from . import media_studio
+    b = await _body(request)
+    try:
+        frames = media_studio._check_frames(b.get("frames"))
+        if b.get("invert"):
+            frames = media_studio.invert_pixels(frames)
+        name = media_studio.safe_name(b.get("name", "studio_anim"))
+        fmt = b.get("format", "zip")
+        if fmt == "xbm":
+            return _download(media_studio.to_c_header(frames, name).encode(), f"{name}.h", "text/plain")
+        if fmt == "bm":
+            idx = max(0, min(len(frames) - 1, int(b.get("index", 0) or 0)))
+            return _download(media_studio.to_bm(frames[idx]), f"frame_{idx}.bm", "application/octet-stream")
+        if fmt == "png":
+            idx = max(0, min(len(frames) - 1, int(b.get("index", 0) or 0)))
+            import base64
+            return _download(base64.b64decode(media_studio.pixels_png_b64(frames[idx], 4)), f"{name}.png", "image/png")
+        return _download(media_studio.animation_zip(frames, name, int(b.get("fps", 8) or 8)),
+                         f"{name}_animation.zip", "application/zip")
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/media/upload_flipper")
+async def api_media_upload_flipper(request: Request):
+    from . import media_studio
+    b = await _body(request)
+    try:
+        frames = media_studio._check_frames(b.get("frames"))
+        if b.get("invert"):
+            frames = media_studio.invert_pixels(frames)
+        return await run_in_threadpool(media_studio.upload_to_flipper, frames, b.get("name", "studio_anim"),
+                                       int(b.get("fps", 8) or 8), b.get("target", "dolphin"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/music/options")
+def api_music_options():
+    from . import music_studio
+    return music_studio.options()
+
+
+@app.post("/api/music/compose")
+async def api_music_compose(request: Request):
+    from . import music_studio
+    b = await _body(request)
+    try:
+        if b.get("preset"):
+            return music_studio.preset(b["preset"])
+        return await run_in_threadpool(
+            music_studio.compose, b.get("prompt", ""), b.get("style", ""), b.get("mood", ""),
+            b.get("bpm") or None, int(b.get("bars", 8) or 8), b.get("seed"), bool(b.get("use_ai")),
+            b.get("provider") or None)
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/music/parse")
+async def api_music_parse(request: Request):
+    from . import music_studio
+    b = await _body(request)
+    return music_studio.validate_fmf(b.get("fmf", ""))
+
+
+@app.post("/api/music/download")
+async def api_music_download(request: Request):
+    from . import music_studio
+    b = await _body(request)
+    v = music_studio.validate_fmf(b.get("fmf", ""))
+    if not v["ok"]:
+        return JSONResponse({"ok": False, "error": "Ungültiges .fmf: " + "; ".join(v["errors"][:3])}, status_code=400)
+    return _download(b.get("fmf", "").encode(), music_studio._safe(b.get("name", "flipper_track")) + ".fmf", "text/plain")
+
+
+@app.post("/api/music/save")
+async def api_music_save(request: Request):
+    from . import music_studio
+    b = await _body(request)
+    try:
+        fn = music_studio.play_on_flipper if b.get("play") else music_studio.save_to_flipper
+        return await run_in_threadpool(fn, b.get("fmf", ""), b.get("name", "flipper_track"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/chat/status")
+def api_chat_status():
+    from . import agent_chat
+    return agent_chat.status()
+
+
+@app.get("/api/chat/history")
+def api_chat_history(session: str = "default"):
+    from . import agent_chat
+    return agent_chat.history(session)
+
+
+@app.post("/api/chat/send")
+async def api_chat_send(request: Request):
+    from . import agent_chat
+    b = await _body(request)
+    try:
+        r = await run_in_threadpool(agent_chat.chat, b.get("message", ""), b.get("session", "default"),
+                                    b.get("provider") or None, bool(b.get("force_local")))
+        if not r.get("ok"):
+            return JSONResponse(r, status_code=400)
+        return r
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/chat/clear")
+async def api_chat_clear(request: Request):
+    from . import agent_chat
+    b = await _body(request)
+    return agent_chat.clear(b.get("session", "default"))
+
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
