@@ -1289,9 +1289,9 @@ class SandboxFlipperVM:
             fb.str(50, 40, f"Mood: {self.dolphin['mood']}")
             fb.str(50, 52, f"XP: {self.dolphin['xp']}")
         elif scr == "settings":
-            fb.str(2, 9, "Settings (VM)")
+            fb.str(2, 9, "Settings")
             fb.line(0, 12, 127, 12)
-            fb.str(4, 24, "Modus: VM-SANDBOX")
+            fb.str(4, 24, "Modus: Studio")
             fb.str(4, 36, "Display: 128x64")
             fb.str(4, 48, "SD: virtuell /ext")
         elif scr == "status":
@@ -1314,7 +1314,7 @@ class SandboxFlipperVM:
 
     def _draw_desktop(self, fb: Framebuffer) -> None:
         # Statusleiste
-        fb.str(2, 7, "VM")
+        fb.str(2, 7, "FZ")
         fb.str(22, 7, time.strftime("%H:%M"))
         fb.frame(112, 1, 14, 7)
         fb.box(114, 3, 9, 3)
@@ -1325,7 +1325,7 @@ class SandboxFlipperVM:
         fb.str(46, 38, f"Lvl {self.dolphin['level']}  {self.dolphin['mood']}")
         fb.str(46, 50, "OK = Menue")
         fb.line(0, 55, 127, 55)
-        fb.str_centered(63, "Flipper-VM Sandbox")
+        fb.str_centered(63, "FLIPPER ZERO  READY")
 
     def _draw_list(self, fb: Framebuffer, title: str, items: list[str], index: int) -> None:
         fb.str(2, 8, title[:20])

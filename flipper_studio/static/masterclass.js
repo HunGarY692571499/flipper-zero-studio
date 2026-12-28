@@ -53,6 +53,7 @@ function setView(name) {
   $$("#views button").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   if (name === "device") { refreshStatus().then(() => runDiagnose()).catch(() => {}); loadIr(); loadSd("/ext"); }
+  if (name === "providers") loadProviders().catch((e) => toast(e.message, true));
   if (name === "code") { loadProjects(); loadMcp(); if (studioApp) openProject(studioApp); }
 }
 
@@ -141,7 +142,8 @@ async function refreshStatus() {
   const name = deviceName(st);
   const d = st.device || {};
   $("#connDot").classList.toggle("on", hardwareConnected);
-  $("#connLabel").textContent = hardwareConnected ? "Verbunden: " + name : "Gerät verbinden";
+  $("#connLabel").textContent = hardwareConnected ? "VERBUNDEN: " + String(name).toUpperCase() : "GERÄT VERBINDEN";
+  $("#btnConnect").classList.toggle("linked", hardwareConnected);
   $("#statusLed").classList.toggle("on", hardwareConnected);
   const summary = hardwareConnected ? `Verbunden: ${name}${d.port ? " (" + d.port + ")" : ""}` : "Nicht verbunden";
   $("#deviceSummary").textContent = summary;
@@ -629,63 +631,141 @@ $("#cliRun").onclick = async () => {
 };
 $("#cliInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#cliRun").click(); });
 
+const PROV_META = {
+  xai: { mono: "xAI", env: "XAI_API_KEY" },
+  openai: { mono: "GPT", env: "OPENAI_API_KEY" },
+  openrouter: { mono: "OR", env: "OPENROUTER_API_KEY" },
+  huggingface: { mono: "HF", env: "HF_TOKEN" },
+  google: { mono: "GEM", env: "GEMINI_API_KEY" },
+  anthropic: { mono: "CL", env: "ANTHROPIC_API_KEY" },
+  ollama: { mono: "OL", env: "" },
+  custom: { mono: "+", env: "" },
+};
+const PROV_ORDER = ["xai", "openai", "openrouter", "huggingface", "google", "anthropic", "ollama"];
+const CLI_IDS = ["opencode", "claude_cli", "codex_cli", "grok_cli"];
+
+function provStatus(p, active) {
+  if (p.id === active) return ["AKTIV", "active"];
+  if (p.configured) return ["BEREIT", "ready"];
+  return [p.kind === "cli" ? "NICHT INSTALLIERT" : "NICHT EINGERICHTET", "off"];
+}
+
+function keyField(p) {
+  const ph = p.key_masked ? `${p.key_masked} (gespeichert${p.key_source === "env" ? ", aus Umgebung" : ""})` : `${(PROV_META[p.id] || {}).env || "API-Key"} einfügen`;
+  return `<label class="fld"><span>API-Key</span><span class="keywrap"><input type="password" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(ph)}" data-pkey="${p.id}"><button type="button" class="eye" data-eye="${p.id}" aria-label="Key anzeigen">◉</button></span></label>`;
+}
+
+function modelField(p) {
+  const list = (p.models || []).map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+  return `<label class="fld"><span>Modell</span><input list="models-${p.id}" placeholder="Modellname" value="${escapeHtml(p.model || "")}" data-model="${p.id}" spellcheck="false"><datalist id="models-${p.id}">${list}</datalist></label>`;
+}
+
+function providerCard(p, active) {
+  const [st, cls] = provStatus(p, active);
+  const meta = PROV_META[p.id] || { mono: p.label.slice(0, 2).toUpperCase() };
+  const isCustom = p.id === "custom";
+  const title = isCustom ? "Eigenen Anbieter hinzufügen" : p.label;
+  const sub = isCustom ? "OpenAI-kompatibler Endpunkt" : (p.kind === "ollama" ? "Lokal, kein Key nötig" : meta.env);
+  let fields = "";
+  if (isCustom) {
+    fields += `<label class="fld"><span>Name</span><input placeholder="z. B. Mein LLM-Server" value="${escapeHtml(p.custom_label || "")}" data-label="custom"></label>`;
+    fields += `<label class="fld"><span>Base URL</span><input placeholder="https://server.example/v1" value="${escapeHtml(p.base_url || "")}" data-url="custom" spellcheck="false"></label>`;
+    fields += keyField(p);
+    fields += modelField(p);
+  } else if (p.kind === "ollama") {
+    fields += `<label class="fld"><span>Base URL</span><input value="${escapeHtml(p.base_url || "")}" data-url="ollama" spellcheck="false"></label>`;
+    fields += modelField(p);
+  } else {
+    fields += keyField(p);
+    fields += modelField(p);
+  }
+  const saved = !!p.key_masked && p.key_source === "config";
+  return `<article class="prov-tile ${p.id === active ? "is-active" : ""} ${isCustom ? "is-custom" : ""}" data-prov="${p.id}">
+    <div class="tile-top"><span class="mono">${escapeHtml(meta.mono)}</span><div class="tile-name"><b>${escapeHtml(title)}</b><small>${escapeHtml(sub)}</small></div><span class="spill ${cls}">${st}</span></div>
+    <div class="tile-fields">${fields}</div>
+    <div class="tile-actions">
+      <button class="primary" data-save="${p.id}">Speichern &amp; Aktivieren</button>
+      <button data-test="${p.id}">Testen</button>
+      ${saved ? `<button class="danger" data-clear="${p.id}">Key löschen</button>` : ""}
+    </div>
+    <div class="tile-result" id="test-${p.id}"></div>
+  </article>`;
+}
+
+function cliCard(list, active) {
+  const rows = list.map((p) => {
+    const [st, cls] = provStatus(p, active);
+    return `<div class="cli-row"><div><b>${escapeHtml(p.label.replace(/ \(.*\)$/, ""))}</b><small>${escapeHtml(p.installed ? "gefunden: " + (p.path || "") : "nicht im PATH")}</small></div><span class="spill ${cls}">${st}</span>${p.installed && p.id !== active ? `<button data-use="${p.id}">Aktivieren</button>` : ""}</div>`;
+  }).join("");
+  return `<article class="prov-tile cli-tile"><div class="tile-top"><span class="mono">CLI</span><div class="tile-name"><b>Abo-CLIs</b><small>OpenCode · Claude Code · Codex · Grok CLI</small></div></div><div class="cli-list">${rows}</div><div class="tile-actions"><button data-redetect>Neu erkennen</button></div></article>`;
+}
+
 async function loadProviders() {
   const data = await api("/api/providers");
   const active = data.active;
-  const item = (data.providers || []).find((p) => p.id === active);
-  $("#btnProviders").textContent = item ? "KI: " + item.label : "KI-Anbieter";
+  const all = data.providers || [];
+  const item = all.find((p) => p.id === active);
+  $("#provBadge").textContent = item ? "KI: " + item.label.toUpperCase() : "KI: ANBIETER WÄHLEN";
+  $("#provDot").classList.toggle("on", !!item);
   $("#provActive").textContent = "Aktiver Anbieter: " + (item ? item.label : "keiner");
   $("#providerBanner").classList.toggle("hidden", !!active);
-  $("#provList").innerHTML = (data.providers || []).map((p) => {
-    const status = p.configured ? "bereit" : (p.kind === "cli" ? "nicht installiert" : "nicht verbunden");
-    const keyInfo = p.key_masked ? "Schlüssel " + p.key_masked : (p.kind === "cli" ? (p.installed ? "CLI gefunden" : "CLI nicht im PATH") : "kein Schlüssel");
-    return `<div class="prov-row ${p.id === active ? "active" : ""}">
-      <b>${escapeHtml(p.label)}</b>
-      <span class="muted">${escapeHtml(status)} · ${escapeHtml(keyInfo)}</span>
-      ${p.kind === "cli" ? "" : `<input type="password" autocomplete="off" placeholder="API-Schlüssel" data-pkey="${p.id}">`}
-      <input placeholder="Modell" value="${escapeHtml(p.model || "")}" data-model="${p.id}">
-      ${p.id === "custom" ? `<input placeholder="Basis-URL" value="${escapeHtml(p.base_url || "")}" data-url="${p.id}">` : ""}
-      <div class="prov-actions">
-        <button data-save="${p.id}">Speichern</button>
-        <button data-use="${p.id}">Verwenden</button>
-        <button data-test="${p.id}">Verbindung testen</button>
-      </div>
-      <div class="muted" id="test-${p.id}"></div>
-    </div>`;
-  }).join("");
+  const byId = Object.fromEntries(all.map((p) => [p.id, p]));
+  const cards = PROV_ORDER.filter((id) => byId[id]).map((id) => providerCard(byId[id], active));
+  cards.push(cliCard(CLI_IDS.filter((id) => byId[id]).map((id) => byId[id]), active));
+  if (byId.custom) cards.push(providerCard(byId.custom, active));
+  $("#provGrid").innerHTML = cards.join("");
+  return data;
 }
-$("#btnProviders").onclick = () => { $("#providerModal").classList.remove("hidden"); loadProviders(); };
-$("#btnBannerConnect").onclick = () => { $("#providerModal").classList.remove("hidden"); loadProviders(); };
-$("#btnProviderClose").onclick = () => $("#providerModal").classList.add("hidden");
-$("#provList").addEventListener("click", async (e) => {
+
+$("#btnProviders").onclick = () => setView("providers");
+$("#btnBannerConnect").onclick = () => setView("providers");
+
+$("#provGrid").addEventListener("click", async (e) => {
+  const eye = e.target.closest("[data-eye]");
+  if (eye) {
+    const inp = document.querySelector(`[data-pkey="${eye.dataset.eye}"]`);
+    inp.type = inp.type === "password" ? "text" : "password";
+    return;
+  }
   const save = e.target.closest("[data-save]");
   const use = e.target.closest("[data-use]");
   const test = e.target.closest("[data-test]");
+  const clear = e.target.closest("[data-clear]");
+  const redetect = e.target.closest("[data-redetect]");
   try {
     if (save) {
       const id = save.dataset.save;
-      const keyEl = document.querySelector(`[data-pkey="${id}"]`);
-      const modelEl = document.querySelector(`[data-model="${id}"]`);
-      const urlEl = document.querySelector(`[data-url="${id}"]`);
-      const body = { id, model: modelEl ? modelEl.value : undefined };
+      const q = (attr) => document.querySelector(`[data-${attr}="${id}"]`);
+      const keyEl = q("pkey"), modelEl = q("model"), urlEl = q("url"), labelEl = q("label");
+      const body = { id };
+      if (modelEl) body.model = modelEl.value.trim();
       if (keyEl && keyEl.value.trim()) body.api_key = keyEl.value.trim();
       if (urlEl) body.base_url = urlEl.value.trim();
+      if (labelEl) body.label = labelEl.value.trim();
       await post("/api/providers/update", body);
-      if (keyEl) keyEl.value = "";
-      toast("Gespeichert");
-      loadProviders();
+      const act = await post("/api/providers/active", { id });
+      toast(act.configured ? "Gespeichert und aktiviert" : "Gespeichert, aber noch nicht vollständig eingerichtet", !act.configured);
+      await loadProviders();
     }
     if (use) {
       await post("/api/providers/active", { id: use.dataset.use });
       toast("Anbieter aktiv");
-      loadProviders();
+      await loadProviders();
     }
+    if (clear) {
+      await post("/api/providers/update", { id: clear.dataset.clear, clear_key: true });
+      toast("Key gelöscht");
+      await loadProviders();
+    }
+    if (redetect) { await loadProviders(); toast("CLIs neu erkannt"); }
     if (test) {
       const id = test.dataset.test;
       const out = $("#test-" + id);
+      out.className = "tile-result";
       out.textContent = "Teste …";
       const r = await post("/api/providers/test", { id });
-      out.textContent = (r.ok ? "OK · " : "Nicht bereit · ") + (r.detail || "");
+      out.className = "tile-result " + (r.ok ? "ok" : "fail");
+      out.textContent = (r.ok ? "✓ Verbunden · " : "✕ Nicht bereit · ") + (r.detail || "");
     }
   } catch (err) { toast(err.message, true); }
 });

@@ -407,6 +407,7 @@ async def api_providers_update(request: Request):
             model=b.get("model"),
             base_url=b.get("base_url"),
             clear_key=bool(b.get("clear_key", False)),
+            label=b.get("label"),
         )
     except Exception as e:
         return _err(e)

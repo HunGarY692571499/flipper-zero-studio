@@ -142,7 +142,10 @@ def list_providers(check_ollama: bool = True) -> dict:
     out = []
     for pid, spec in PROVIDERS.items():
         s = _settings(pid, cfg)
-        item = {"id": pid, "label": spec["label"], "kind": spec["kind"], "model": s["model"],
+        label = spec["label"]
+        if pid == "custom" and cfg.get("providers", {}).get("custom", {}).get("label"):
+            label = cfg["providers"]["custom"]["label"]
+        item = {"id": pid, "label": label, "kind": spec["kind"], "model": s["model"],
                 "models": list(spec.get("models", []))}
         if spec["kind"] == "cli":
             path = cli_path(pid)
@@ -154,6 +157,8 @@ def list_providers(check_ollama: bool = True) -> dict:
             if not item["model"] and models:
                 item["model"] = models[0]
         else:
+            if pid == "custom":
+                item["custom_label"] = cfg.get("providers", {}).get("custom", {}).get("label", "")
             item.update({"base_url": s["base_url"], "env": spec.get("env"), "key_masked": mask_key(s["api_key"]),
                          "key_source": s["key_source"], "configured": is_configured(pid, cfg)})
         out.append(item)
@@ -185,7 +190,7 @@ def set_active(pid: str) -> dict:
 
 
 def update_provider(pid: str, api_key: str | None = None, model: str | None = None,
-                    base_url: str | None = None, clear_key: bool = False) -> dict:
+                    base_url: str | None = None, clear_key: bool = False, label: str | None = None) -> dict:
     if pid not in PROVIDERS:
         raise ProviderError(f"Unbekannter Anbieter '{pid}'")
     cfg = load_config()
@@ -198,6 +203,11 @@ def update_provider(pid: str, api_key: str | None = None, model: str | None = No
         entry["model"] = model.strip()
     if base_url is not None:
         entry["base_url"] = base_url.strip()
+    if label is not None and pid == "custom":
+        if label.strip():
+            entry["label"] = label.strip()[:60]
+        else:
+            entry.pop("label", None)
     save_config(cfg)
     s = _settings(pid, cfg)
     return {"ok": True, "id": pid, "model": s["model"], "base_url": s["base_url"],
