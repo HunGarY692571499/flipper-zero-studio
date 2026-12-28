@@ -88,46 +88,91 @@
   </section>
 
   <section class="view" id="view-device">
-    <div class="two-col">
-      <div class="glass panel">
-        <h2>Verbindung</h2>
-        <p class="muted" id="deviceSummary">Nicht verbunden</p>
+    <div class="two-col device-grid">
+      <div class="glass panel device-col">
+        <header class="col-head">
+          <span class="step-no">1</span>
+          <div><h2>Gerät verbinden &amp; Diagnose</h2><p class="muted">Flipper per USB anstecken, Port wählen, verbinden.</p></div>
+        </header>
+
+        <div class="status-card" id="statusCard">
+          <span class="dot big" id="statusCardDot"></span>
+          <div>
+            <strong id="deviceSummary">Nicht verbunden</strong>
+            <p class="muted" id="deviceSub">Noch kein Flipper verbunden.</p>
+          </div>
+        </div>
+
+        <h3 class="sub">Gefundene Ports</h3>
+        <div id="devicePortList" class="port-list"></div>
         <div class="row">
-          <button class="primary" id="btnScanUsb">USB suchen</button>
-          <button id="btnConnectUsb">USB verbinden</button>
-          <button id="btnConnectBt">Bluetooth verbinden</button>
+          <button class="primary" id="btnConnectUsb">USB verbinden</button>
+          <button id="btnDiagnose">Diagnose starten</button>
+          <button id="btnScanUsb">Neu suchen</button>
           <button id="btnDisconnect">Trennen</button>
         </div>
-        <label class="lbl" for="btPort">Bluetooth-Brücke</label>
-        <input id="btPort" placeholder="/dev/rfcomm0 oder FLIPPER_BT_PORT">
+
+        <div id="connectError" class="notice err hidden"></div>
+
+        <h3 class="sub">Diagnose</h3>
+        <ol class="checklist" id="diagChecklist">
+          <li data-step="usb_detected" class="pending"><span class="ck"></span><div><b>1. USB-Port</b><small>Noch nicht geprüft.</small></div></li>
+          <li data-step="permissions_ok" class="pending"><span class="ck"></span><div><b>2. Rechte</b><small>Noch nicht geprüft.</small></div></li>
+          <li data-step="port_free" class="pending"><span class="ck"></span><div><b>3. Port frei</b><small>Noch nicht geprüft.</small></div></li>
+          <li data-step="cli_handshake" class="pending"><span class="ck"></span><div><b>4. Flipper-Antwort</b><small>Noch nicht geprüft.</small></div></li>
+        </ol>
+
         <div id="permFix" class="perm hidden">
-          <p>Linux verweigert den Zugriff auf den USB-Port.</p>
-          <code id="permCmd">sudo usermod -aG dialout $USER</code>
-          <button id="btnCopyPerm">Befehl kopieren</button>
+          <p id="permText">Linux verweigert den Zugriff auf den USB-Port.</p>
+          <div class="codebox"><code id="permCmd"></code><button id="btnCopyPerm">Kopieren</button></div>
+          <p class="muted small">Danach einmal ab- und wieder anmelden, damit die neue Gruppenmitgliedschaft gilt.</p>
         </div>
-        <dl class="kv" id="deviceInfo"></dl>
-        <h2>CLI-Konsole</h2>
-        <div class="row">
-          <input id="cliInput" placeholder="device_info" spellcheck="false">
-          <button id="cliRun">Senden</button>
-        </div>
-        <pre class="console" id="cliOut">Bereit.</pre>
-      </div>
-      <div class="stack">
-        <div class="glass panel">
-          <h2>IR-Fernbedienung</h2>
-          <p class="muted">Blaupunkt TV. Die Tasten senden über das verbundene Gerät, sonst über die App-Vorschau.</p>
-          <div class="remote" id="irRemote"></div>
-        </div>
-        <div class="glass panel">
-          <h2>SD-Karte</h2>
-          <div class="row">
-            <input id="sdPath" value="/ext">
-            <button id="btnSd">Öffnen</button>
+
+        <div class="compact-grid">
+          <div>
+            <label class="lbl" for="btPort">Bluetooth-Brücke (BLE-Serial-Port)</label>
+            <div class="row"><input id="btPort" placeholder="/dev/rfcomm0"><button id="btnConnectBt">Verbinden</button></div>
           </div>
-          <div class="sd" id="sdList"></div>
-          <pre class="console" id="sdOut"></pre>
+          <div>
+            <label class="lbl" for="cliInput">CLI-Konsole</label>
+            <div class="row"><input id="cliInput" placeholder="device_info" spellcheck="false"><button id="cliRun">Senden</button></div>
+          </div>
         </div>
+        <pre class="console compact" id="cliOut">Bereit.</pre>
+        <dl class="kv hidden" id="deviceInfo"></dl>
+      </div>
+
+      <div class="glass panel device-col">
+        <header class="col-head">
+          <span class="step-no">2</span>
+          <div><h2>Blaupunkt TV Infrarot &amp; SD-Karte</h2><p class="muted">Jede Taste sendet ihren Code direkt per <code>ir tx</code> über den Flipper.</p></div>
+        </header>
+
+        <div id="irGuard" class="notice hidden">
+          <span>Kein Flipper verbunden — zuerst oben verbinden, damit echte IR-Signale gesendet werden.</span>
+          <button class="primary" id="btnIrConnect">Jetzt verbinden</button>
+        </div>
+
+        <div class="remote-shell">
+          <div class="remote-brand">BLAUPUNKT</div>
+          <div class="remote" id="irRemote"></div>
+          <div class="row remote-actions">
+            <button id="btnIrScan">Alle Power-Codes scannen</button>
+            <button id="btnIrSave">Auf Flipper-SD speichern</button>
+          </div>
+          <p class="muted small" id="irScanProgress"></p>
+        </div>
+
+        <h3 class="sub">IR-Sendeprotokoll</h3>
+        <ol class="ir-log" id="irLog"><li class="muted">Noch nichts gesendet.</li></ol>
+
+        <h3 class="sub">SD-Karte</h3>
+        <div class="row">
+          <input id="sdPath" value="/ext">
+          <button id="btnSd">Öffnen</button>
+        </div>
+        <div class="sd" id="sdList"></div>
+        <pre class="console compact" id="sdOut"></pre>
       </div>
     </div>
   </section>
@@ -176,19 +221,34 @@
 <div class="modal hidden" id="connectModal" role="dialog" aria-modal="true">
   <div class="modal-card glass">
     <div class="row between"><h2>Gerät verbinden</h2><button id="btnConnectClose">Schließen</button></div>
-    <p id="connectState" class="muted">Nicht verbunden</p>
+    <div class="status-card">
+      <span class="dot big" id="modalDot"></span>
+      <div><strong id="connectState">Nicht verbunden</strong><p class="muted" id="modalSub">USB-Port auswählen oder automatisch suchen.</p></div>
+    </div>
+    <h3 class="sub">Gefundene Ports</h3>
     <div id="portList" class="port-list"></div>
     <div class="row">
       <button class="primary" id="btnModalUsb">USB verbinden</button>
-      <button id="btnModalBt">Bluetooth verbinden</button>
+      <button id="btnModalDiagnose">Diagnose starten</button>
       <button id="btnModalScan">Erneut suchen</button>
+      <button id="btnModalDisconnect">Trennen</button>
     </div>
+    <div id="modalError" class="notice err hidden"></div>
+    <ol class="checklist" id="modalChecklist">
+      <li data-step="usb_detected" class="pending"><span class="ck"></span><div><b>1. USB-Port</b><small>Noch nicht geprüft.</small></div></li>
+      <li data-step="permissions_ok" class="pending"><span class="ck"></span><div><b>2. Rechte</b><small>Noch nicht geprüft.</small></div></li>
+      <li data-step="port_free" class="pending"><span class="ck"></span><div><b>3. Port frei</b><small>Noch nicht geprüft.</small></div></li>
+      <li data-step="cli_handshake" class="pending"><span class="ck"></span><div><b>4. Flipper-Antwort</b><small>Noch nicht geprüft.</small></div></li>
+    </ol>
     <div id="modalPerm" class="perm hidden">
-      <p>Permission denied: Der Benutzer darf den seriellen Port nicht öffnen.</p>
-      <code id="modalPermCmd">sudo usermod -aG dialout $USER</code>
-      <button id="btnCopyModalPerm">Befehl kopieren</button>
+      <p>Kein Zugriff auf den USB-Port. Diesen Befehl im Terminal ausführen:</p>
+      <div class="codebox"><code id="modalPermCmd"></code><button id="btnCopyModalPerm">Kopieren</button></div>
     </div>
-    <p class="muted">Bluetooth am Flipper ist BLE. Eine serielle Brücke muss als Port erreichbar sein.</p>
+    <details class="bt-details">
+      <summary>Bluetooth-Brücke</summary>
+      <div class="row"><input id="btPortModal" placeholder="/dev/rfcomm0"><button id="btnModalBt">Bluetooth verbinden</button></div>
+      <p class="muted small">Bluetooth am Flipper ist BLE. Eine serielle Brücke muss als Port erreichbar sein.</p>
+    </details>
   </div>
 </div>
 

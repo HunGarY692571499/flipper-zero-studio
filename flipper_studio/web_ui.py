@@ -48,10 +48,35 @@ def api_status():
 @app.post("/api/connect")
 async def api_connect(request: Request):
     b = await _body(request)
+    mode = b.get("mode", "auto")
     try:
-        return actions.connect(b.get("mode", "auto"), b.get("port"))
+        if str(mode).lower() in ("sandbox", "vm", "vm-sandbox"):
+            return actions.connect(mode, b.get("port"))
+        return await run_in_threadpool(get_manager().connect_checked, mode, b.get("port"))
     except Exception as e:
         return _err(e)
+
+
+@app.post("/api/disconnect")
+def api_disconnect():
+    try:
+        return get_manager().disconnect()
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/diagnose")
+def api_diagnose(port: str | None = None):
+    try:
+        return get_manager().diagnose(port)
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/ports")
+def api_ports():
+    from .transport import list_serial_candidates
+    return list_serial_candidates()
 
 
 @app.get("/api/screen")
@@ -143,6 +168,31 @@ async def api_ir_send(request: Request):
     b = await _body(request)
     try:
         return actions.ir_send(b.get("protocol"), b.get("address"), b.get("command"), b.get("file"), b.get("signal"))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/ir/blaupunkt")
+def api_ir_blaupunkt():
+    try:
+        return actions.ir_blaupunkt_buttons()
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/ir/blaupunkt-scan")
+async def api_ir_blaupunkt_scan(request: Request):
+    b = await _body(request)
+    try:
+        return await run_in_threadpool(actions.ir_blaupunkt_scan, float(b.get("spacing", 0.6)))
+    except Exception as e:
+        return _err(e)
+
+
+@app.post("/api/ir/blaupunkt-save")
+def api_ir_blaupunkt_save():
+    try:
+        return actions.ir_save_blaupunkt()
     except Exception as e:
         return _err(e)
 

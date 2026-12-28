@@ -125,17 +125,69 @@ def _ensure_dir(m, path: str) -> None:
         pass
 
 
+def _bundled_blaupunkt() -> list[dict]:
+    text = resources.files("flipper_studio").joinpath("data/Blaupunkt_TV.ir").read_text(encoding="utf-8")
+    return parse_ir_file(text)
+
+
+def _cli_hex(value: str) -> str:
+    """'00 7F 00 00' (little endian) -> '7F00', wie es 'ir tx' erwartet."""
+    return _le(value)
+
+
+def blaupunkt_buttons() -> list[dict]:
+    """Blaupunkt-Tasten mit direktem CLI-Code, unabhängig von der SD-Karte."""
+    labels = {
+        "Power": "Power", "Mute": "Mute", "Vol_up": "Vol +", "Vol_dn": "Vol −",
+        "Ch_next": "Ch +", "Ch_prev": "Ch −", "Source": "Source", "Menu": "Menu",
+        "Ok": "OK", "Up": "▲", "Down": "▼", "Left": "◀", "Right": "▶",
+        "Exit": "Back", "Info": "Info", "Dtv": "DTV", "Radio": "Radio", "Usb": "USB",
+        "Dvd": "DVD", "Tv_guide": "Guide",
+    }
+    out = []
+    for sig in _bundled_blaupunkt():
+        if sig.get("type") == "raw":
+            continue
+        name = sig.get("name", "")
+        proto = sig.get("protocol", "NEC")
+        addr = _cli_hex(sig.get("address", "00"))
+        cmd = _cli_hex(sig.get("command", "00"))
+        out.append({"name": name, "label": labels.get(name, name), "protocol": proto,
+                    "address": addr, "command": cmd, "cli": f"ir tx {proto} {addr} {cmd}"})
+    return out
+
+
+def ir_blaupunkt_buttons() -> dict:
+    m = _mgr()
+    return {**_mode(m), "ok": True, "hardware_connected": not m.is_sandbox,
+            "file": "/ext/infrared/Blaupunkt_TV.ir", "buttons": blaupunkt_buttons()}
+
+
 def ir_send(protocol: str | None = None, address: str | None = None, command: str | None = None,
             file: str | None = None, signal: str | None = None) -> dict:
     m = _mgr()
+    # Benannte Blaupunkt-Taste ohne Datei: direkt per CLI senden, keine SD-Datei nötig.
+    if signal and not file and not protocol:
+        btn = next((b for b in blaupunkt_buttons() if b["name"].lower() == str(signal).lower()), None)
+        if btn:
+            protocol, address, command = btn["protocol"], btn["address"], btn["command"]
     if file and signal:
         if not file.startswith("/"):
             file = "/ext/infrared/" + file
         if m.is_sandbox:
             r = m.sandbox.ir_send_named(file, signal)
         else:
-            text = m.active.storage_read(file).decode("utf-8", "replace")
+            try:
+                text = m.active.storage_read(file).decode("utf-8", "replace")
+            except Exception:
+                text = ""
             sig = next((s for s in parse_ir_file(text) if s.get("name", "").lower() == signal.lower()), None)
+            if not sig and "blaupunkt" in file.lower():
+                # Datei fehlt auf der SD-Karte: eingebauten Blaupunkt-Code direkt senden.
+                btn = next((b for b in blaupunkt_buttons() if b["name"].lower() == signal.lower()), None)
+                if btn:
+                    r = ir_send(btn["protocol"], btn["address"], btn["command"])
+                    return {**r, "name": signal, "file": file, "source": "eingebaut"}
             if not sig:
                 raise ActionError(f"Signal '{signal}' nicht in {file}")
             if sig.get("type") == "raw":
@@ -154,8 +206,15 @@ def ir_send(protocol: str | None = None, address: str | None = None, command: st
             r = m.sandbox.ir_tx(protocol, address, command)
         else:
             out = m.hardware.cli(f"ir tx {protocol} {address} {command}")
-            r = {"ok": "error" not in out.lower(), "protocol": protocol, "address": address,
-                 "command": command, "output": out}
+            low = out.lower()
+            ok = not any(w in low for w in ("error", "unknown", "wrong", "invalid", "usage"))
+            r = {"ok": ok, "protocol": protocol, "address": address,
+                 "command": command, "output": out, "sent": f"ir tx {protocol} {address} {command}",
+                 "hardware": True}
+            if not ok:
+                r["error"] = out.strip() or "Flipper hat den IR-Befehl abgelehnt."
+        r.setdefault("sent", f"ir tx {protocol} {address} {command}")
+        r["hardware"] = not m.is_sandbox
         return {**_mode(m), **r}
     raise ActionError("Bitte protocol+address+command ODER file+signal angeben.")
 
@@ -166,6 +225,41 @@ def _le(value: str) -> str:
     for i, p in enumerate(parts):
         num |= int(p, 16) << (8 * i)
     return f"{num:02X}"
+
+
+BLAUPUNKT_POWER_CODES = [
+    {"protocol": "NECext", "address": "7F00", "command": "F50A", "label": "Flipper IRDB Blaupunkt Standard"},
+    {"protocol": "NEC", "address": "04", "command": "08", "label": "UMC / LG-OEM Blaupunkt"},
+    {"protocol": "NECext", "address": "007F", "command": "0AF5", "label": "Blaupunkt Rev 2"},
+    {"protocol": "RC5", "address": "00", "command": "0C", "label": "Blaupunkt / Vestel RC5"},
+]
+
+
+def ir_blaupunkt_scan(spacing: float = 0.6) -> dict:
+    """Sendet die vier häufigsten Blaupunkt/UMC-Power-Codes nacheinander."""
+    m = _mgr()
+    if m.is_sandbox:
+        return {**_mode(m), "ok": False, "hardware": False, "error_code": "NO_DEVICE",
+                "error": "Kein Flipper verbunden — zuerst verbinden, damit echte IR-Signale gesendet werden.",
+                "results": []}
+    results = []
+    for i, code in enumerate(BLAUPUNKT_POWER_CODES):
+        r = ir_send(code["protocol"], code["address"], code["command"])
+        results.append({"index": i + 1, **code, "ok": bool(r.get("ok")),
+                        "sent": f"ir tx {code['protocol']} {code['address']} {code['command']}",
+                        "output": r.get("output", "")})
+        if i < len(BLAUPUNKT_POWER_CODES) - 1:
+            time.sleep(max(0.0, min(float(spacing), 2.0)))
+    return {**_mode(m), "ok": all(r["ok"] for r in results), "hardware": True, "results": results}
+
+
+def ir_save_blaupunkt() -> dict:
+    m = _mgr()
+    if m.is_sandbox:
+        return {**_mode(m), "ok": False, "error_code": "NO_DEVICE",
+                "error": "Kein Flipper verbunden — zuerst verbinden, um die Datei auf die Flipper-SD zu speichern."}
+    return ir_install_preset("blaupunkt_tv")
+
 
 
 def ir_receive(seconds: float = 5.0) -> dict:

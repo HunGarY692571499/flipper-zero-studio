@@ -52,7 +52,7 @@ async function refreshScreen() {
 function setView(name) {
   $$("#views button").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
-  if (name === "device") { refreshStatus(); loadIr(); loadSd("/ext"); }
+  if (name === "device") { refreshStatus().then(() => runDiagnose()).catch(() => {}); loadIr(); loadSd("/ext"); }
   if (name === "code") { loadProjects(); loadMcp(); if (studioApp) openProject(studioApp); }
 }
 
@@ -61,73 +61,178 @@ $("#views").addEventListener("click", (e) => {
   if (b) setView(b.dataset.view);
 });
 
-function permissionProblem(text) {
-  return /permission denied|zugriff verweigert|errno 13/i.test(String(text || ""));
-}
-function showPerm(show) {
-  $("#permFix").classList.toggle("hidden", !show);
-  $("#modalPerm").classList.toggle("hidden", !show);
-}
+let selectedPort = null;
+let lastFix = "";
 
 function deviceName(st) {
   const d = st.device || {};
-  return d.name || d.hardware_name || d.model || "Flipper";
+  const ports = (st.ports && st.ports.usb) || [];
+  const active = ports.find((p) => d.port && p.port === d.port) || ports.find((p) => p.is_flipper);
+  return d.hardware_name || (active && active.flipper_name) || d.name || d.model || "Flipper";
+}
+
+function portBadge(p) {
+  const s = p.status || "Bereit";
+  let cls = "ok";
+  if (s.startsWith("Gesperrt") || s === "fehlt") cls = "warn";
+  else if (s === "Belegt") cls = "busy";
+  return `<span class="badge ${cls}">${escapeHtml(s)}</span>`;
+}
+
+function renderPorts(st) {
+  const usb = (st.ports && st.ports.usb) || [];
+  const bt = ((st.ports && st.ports.bluetooth) || []).filter((p) => p.exists !== false);
+  const all = usb.concat(bt);
+  if (selectedPort && !all.some((p) => p.port === selectedPort)) selectedPort = null;
+  if (!selectedPort) {
+    const f = usb.find((p) => p.is_flipper) || usb[0];
+    if (f) selectedPort = f.port;
+  }
+  const html = all.map((p) => {
+    const kind = p.kind === "bluetooth" ? "Bluetooth" : (p.is_flipper ? "Flipper Zero" : "USB-Seriell");
+    const nm = p.flipper_name ? " · " + p.flipper_name : "";
+    const busy = (p.busy_by && p.busy_by.length) ? `<small class="muted">belegt von ${escapeHtml(p.busy_by.join(", "))}</small>` : "";
+    return `<button type="button" class="port-item ${p.port === selectedPort ? "selected" : ""}" data-port="${escapeHtml(p.port)}">
+      <span class="port-main"><b>${escapeHtml(p.port)}</b><small>${escapeHtml(kind + nm)}</small>${busy}</span>${portBadge(p)}</button>`;
+  }).join("") || `<div class="port-empty muted">Kein Flipper an USB gefunden. Flipper per Datenkabel anstecken und „Neu suchen“ drücken.</div>`;
+  $("#portList").innerHTML = html;
+  $("#devicePortList").innerHTML = html;
+  const locked = all.find((p) => p.port === selectedPort && p.status && p.status.startsWith("Gesperrt"));
+  if (locked) showFix(locked.fix_command, `Kein Zugriff auf ${locked.port}. Der Port gehört der Gruppe ${locked.group}.`);
+  else if (!lastFix) showFix(null);
+}
+
+function showFix(cmd, text) {
+  lastFix = cmd || "";
+  ["#permFix", "#modalPerm"].forEach((sel) => $(sel).classList.toggle("hidden", !cmd));
+  if (cmd) {
+    $("#permCmd").textContent = cmd;
+    $("#modalPermCmd").textContent = cmd;
+    if (text) $("#permText").textContent = text;
+  }
+}
+
+function renderChecklist(steps) {
+  if (!steps) return;
+  ["#diagChecklist", "#modalChecklist"].forEach((sel) => {
+    $$(sel + " li").forEach((li) => {
+      const st = steps.find((s) => s.key === li.dataset.step);
+      if (!st) return;
+      li.className = st.state || (st.ok ? "ok" : st.ok === false ? "fail" : "pending");
+      li.querySelector("small").textContent = st.detail || "";
+    });
+  });
+}
+
+function showConnectError(msg) {
+  ["#connectError", "#modalError"].forEach((sel) => {
+    $(sel).classList.toggle("hidden", !msg);
+    $(sel).textContent = msg || "";
+  });
+}
+
+function updateIrGuard() {
+  $("#irGuard").classList.toggle("hidden", hardwareConnected);
 }
 
 async function refreshStatus() {
   const st = await api("/api/status");
   hardwareConnected = !!st.hardware_connected;
   const name = deviceName(st);
+  const d = st.device || {};
   $("#connDot").classList.toggle("on", hardwareConnected);
   $("#connLabel").textContent = hardwareConnected ? "Verbunden: " + name : "Gerät verbinden";
   $("#statusLed").classList.toggle("on", hardwareConnected);
-  const summary = hardwareConnected ? "Verbunden: " + name : "Nicht verbunden";
+  const summary = hardwareConnected ? `Verbunden: ${name}${d.port ? " (" + d.port + ")" : ""}` : "Nicht verbunden";
   $("#deviceSummary").textContent = summary;
   $("#connectState").textContent = summary;
-  const usb = (st.ports && st.ports.usb) || [];
-  const bt = (st.ports && st.ports.bluetooth) || [];
-  const rows = [
-    ["Status", summary],
-    ["USB-Ports", usb.map((p) => p.port + (p.is_flipper ? " (Flipper)" : "")).join(", ") || "keine"],
-    ["Bluetooth", bt.map((p) => p.port).join(", ") || "keine"],
-    ["Firmware", hardwareConnected ? ((st.device && (st.device.firmware || st.device.version)) || "–") : "–"],
-  ];
-  if (st.last_error) rows.push(["Hinweis", st.last_error]);
-  $("#deviceInfo").innerHTML = rows.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("");
-  const ports = [];
-  usb.forEach((p) => ports.push(`<div>${escapeHtml(p.port)}${p.is_flipper ? " · Flipper Zero" : ""}</div>`));
-  bt.forEach((p) => ports.push(`<div>${escapeHtml(p.port)} · Bluetooth</div>`));
-  $("#portList").innerHTML = ports.join("") || "<div class=muted>Kein Flipper an USB gefunden.</div>";
-  showPerm(permissionProblem(st.last_error));
+  const fw = [d.firmware, d.version].filter(Boolean).join(" ");
+  const sub = hardwareConnected ? (fw ? "Firmware: " + fw : "Flipper antwortet über die CLI.") : "Noch kein Flipper verbunden.";
+  $("#deviceSub").textContent = sub;
+  $("#modalSub").textContent = sub;
+  $("#statusCardDot").classList.toggle("on", hardwareConnected);
+  $("#modalDot").classList.toggle("on", hardwareConnected);
+  $("#statusCard").classList.toggle("connected", hardwareConnected);
+  renderPorts(st);
+  updateIrGuard();
   return st;
 }
 
+async function runDiagnose(port) {
+  try {
+    const q = port || selectedPort;
+    const d = await api("/api/diagnose" + (q ? "?port=" + encodeURIComponent(q) : ""));
+    renderChecklist(d.steps);
+    if (d.error_code === "PERMISSION_DENIED" && d.fix_command) showFix(d.fix_command, d.error);
+    else if (d.ok) showFix(null);
+    showConnectError(d.ok || d.error_code === "NO_DEVICE" ? "" : (d.error || ""));
+    return d;
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 async function connectMode(mode, port) {
+  showConnectError("");
   try {
     const body = { mode };
     if (port) body.port = port;
+    else if (mode === "usb" && selectedPort && !selectedPort.includes("rfcomm")) body.port = selectedPort;
     const st = await post("/api/connect", body);
-    if (st.hardware_connected) toast("Gerät verbunden");
-    else if (mode !== "sandbox") toast("Kein Gerät verbunden", true);
+    if (st.hardware_connected) {
+      toast("Verbunden: " + deviceName(st));
+      showFix(null);
+      await runDiagnose(st.device && st.device.port);
+    } else if (st.ok === false) {
+      renderChecklist((st.diagnostics || {}).steps);
+      showConnectError((st.error || "Verbindung fehlgeschlagen") + (st.error_code ? " [" + st.error_code + "]" : ""));
+      if (st.error_code === "PERMISSION_DENIED" && st.fix_command) showFix(st.fix_command, st.error);
+      toast(st.error || "Kein Gerät verbunden", true);
+    }
     await refreshStatus();
     return st;
   } catch (e) {
-    showPerm(permissionProblem(e.message));
+    showConnectError(e.message);
     toast(e.message, true);
     await refreshStatus().catch(() => {});
   }
 }
 
+async function disconnectDevice() {
+  try {
+    await post("/api/disconnect", {});
+    toast("Gerät getrennt");
+    showConnectError("");
+  } catch (e) { toast(e.message, true); }
+  await refreshStatus().catch(() => {});
+}
+
+function onPortClick(e) {
+  const b = e.target.closest("[data-port]");
+  if (!b) return;
+  selectedPort = b.dataset.port;
+  $$(".port-item").forEach((x) => x.classList.toggle("selected", x.dataset.port === selectedPort));
+}
+$("#portList").addEventListener("click", onPortClick);
+$("#devicePortList").addEventListener("click", onPortClick);
+
 $("#btnConnect").onclick = async () => {
   $("#connectModal").classList.remove("hidden");
   await refreshStatus();
+  await runDiagnose();
 };
 $("#btnConnectClose").onclick = () => $("#connectModal").classList.add("hidden");
-$("#btnModalScan").onclick = () => refreshStatus();
-$("#btnScanUsb").onclick = () => refreshStatus();
+$("#btnModalScan").onclick = async () => { await refreshStatus(); await runDiagnose(); };
+$("#btnScanUsb").onclick = async () => { await refreshStatus(); await runDiagnose(); };
+$("#btnDiagnose").onclick = $("#btnModalDiagnose").onclick = () => runDiagnose();
 $("#btnConnectUsb").onclick = $("#btnModalUsb").onclick = () => connectMode("usb");
-$("#btnConnectBt").onclick = $("#btnModalBt").onclick = () => connectMode("bluetooth", $("#btPort").value.trim() || undefined);
-$("#btnDisconnect").onclick = () => connectMode("sandbox");
+$("#btnConnectBt").onclick = () => connectMode("bluetooth", $("#btPort").value.trim() || undefined);
+$("#btnModalBt").onclick = () => connectMode("bluetooth", $("#btPortModal").value.trim() || undefined);
+$("#btnDisconnect").onclick = $("#btnModalDisconnect").onclick = () => disconnectDevice();
+$("#btnIrConnect").onclick = async () => {
+  await connectMode("usb");
+  if (!hardwareConnected) $("#connectModal").classList.remove("hidden");
+};
 
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); toast("Kopiert"); }
@@ -349,28 +454,146 @@ $("#cfgTabs").addEventListener("click", (e) => {
 });
 $("#btnCopyCfg").onclick = () => copyText($("#cfgOut").textContent);
 
-const IR_ORDER = ["Power", "Vol_up", "Vol_dn", "Mute", "Source", "Ch_next", "Ch_prev", "Menu", "Ok", "Up", "Down", "Left", "Right", "Exit", "Info"];
-async function loadIr() {
-  try {
-    await post("/api/ir/preset", { preset: "blaupunkt_tv" });
-    const sigs = (await api("/api/ir/signals")).signals || [];
-    const names = sigs.map((s) => s.name || s);
-    const ordered = IR_ORDER.filter((n) => names.includes(n)).concat(names.filter((n) => !IR_ORDER.includes(n)));
-    $("#irRemote").innerHTML = ordered.map((n) => `<button data-ir="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join("");
-  } catch (e) {
-    $("#irRemote").innerHTML = `<span class="muted">${escapeHtml(e.message)}</span>`;
-  }
+// Eingebaute Blaupunkt-Codes (Flipper-IRDB). Werden sofort gerendert, auch wenn die API nicht antwortet.
+const BLAUPUNKT_FALLBACK = [
+  ["Power", "Power", "NECext", "7F00", "F50A"], ["Vol_up", "Vol +", "NECext", "7F00", "E11E"],
+  ["Vol_dn", "Vol −", "NECext", "7F00", "A05F"], ["Mute", "Mute", "NECext", "7F00", "AF50"],
+  ["Ch_next", "Ch +", "NECext", "7F00", "E01F"], ["Ch_prev", "Ch −", "NECext", "7F00", "A35C"],
+  ["Source", "Source", "NECext", "7F00", "AC53"], ["Menu", "Menu", "NECext", "7F00", "A857"],
+  ["Up", "▲", "NECext", "7F00", "A15E"], ["Left", "◀", "NECext", "7F00", "A45B"],
+  ["Ok", "OK", "NECext", "7F00", "A55A"], ["Right", "▶", "NECext", "7F00", "A758"],
+  ["Down", "▼", "NECext", "2F10", "A956"], ["Exit", "Back", "NECext", "7F00", "B14E"],
+  ["Info", "Info", "NECext", "7F00", "F40B"], ["Dtv", "DTV", "NECext", "7F00", "FE01"],
+  ["Radio", "Radio", "NECext", "7F00", "00FF"], ["Usb", "USB", "NECext", "7F00", "FB04"],
+  ["Dvd", "DVD", "NECext", "7F00", "FA05"], ["Tv_guide", "Guide", "NECext", "7F00", "BE41"],
+].map(([name, label, protocol, address, command]) => ({ name, label, protocol, address, command }));
+const IR_LAYOUT = ["Power", "Mute", "Source", "Vol_up", "Vol_dn", "Ch_next", "Ch_prev", "Menu", "Exit",
+  "Up", "Left", "Ok", "Right", "Down", "Info", "Dtv", "Radio", "Usb", "Dvd", "Tv_guide"];
+let irButtons = BLAUPUNKT_FALLBACK.slice();
+
+function renderIr() {
+  const byName = new Map(irButtons.map((b) => [b.name, b]));
+  const ordered = IR_LAYOUT.filter((n) => byName.has(n)).map((n) => byName.get(n))
+    .concat(irButtons.filter((b) => !IR_LAYOUT.includes(b.name)));
+  $("#irRemote").innerHTML = ordered.map((b) =>
+    `<button type="button" data-ir="${escapeHtml(b.name)}" class="${b.name === "Power" ? "ir-power" : ""}" title="${escapeHtml(`${b.protocol} ${b.address} ${b.command}`)}">${escapeHtml(b.label || b.name)}</button>`
+  ).join("");
 }
+
+async function loadIr() {
+  renderIr();
+  try {
+    const data = await api("/api/ir/blaupunkt");
+    if (Array.isArray(data.buttons) && data.buttons.length) {
+      irButtons = data.buttons;
+      renderIr();
+    }
+  } catch (e) { /* eingebaute Tasten bleiben sichtbar */ }
+  updateIrGuard();
+}
+
+function irLog(text, kind = "") {
+  const log = $("#irLog");
+  if (log.querySelector("li.muted")) log.innerHTML = "";
+  const li = document.createElement("li");
+  li.className = kind;
+  const t = new Date().toLocaleTimeString("de-DE");
+  li.textContent = `${t} · ${text}`;
+  log.prepend(li);
+  while (log.children.length > 30) log.lastChild.remove();
+}
+
+function flashIr() {
+  $("#statusLed").classList.add("ir");
+  setTimeout(() => $("#statusLed").classList.remove("ir"), 400);
+}
+
+const NO_FLIPPER_MSG = "Kein Flipper verbunden — zuerst oben verbinden, damit echte IR-Signale gesendet werden.";
+
 $("#irRemote").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-ir]");
   if (!b) return;
-  $("#statusLed").classList.add("ir");
-  setTimeout(() => $("#statusLed").classList.remove("ir"), 400);
+  const btn = irButtons.find((x) => x.name === b.dataset.ir);
+  if (!btn) return;
+  const code = `${btn.protocol} ${btn.address} ${btn.command}`;
+  if (!hardwareConnected) {
+    updateIrGuard();
+    $("#irGuard").classList.remove("hidden");
+    irLog(`${btn.label || btn.name}: ${code} — nicht gesendet, kein Flipper verbunden`, "fail");
+    return;
+  }
+  flashIr();
+  b.classList.add("sent");
+  setTimeout(() => b.classList.remove("sent"), 350);
   try {
-    await post("/api/ir/send", { file: "/ext/infrared/Blaupunkt_TV.ir", signal: b.dataset.ir });
-    toast("IR: " + b.dataset.ir);
-  } catch (err) { toast(err.message, true); }
+    const r = await post("/api/ir/send", { protocol: btn.protocol, address: btn.address, command: btn.command });
+    if (r.simulated || r.hardware === false) {
+      hardwareConnected = false;
+      updateIrGuard();
+      irLog(`${btn.label || btn.name}: ${code} — nicht gesendet, kein Flipper verbunden`, "fail");
+    } else if (r.ok) {
+      irLog(`${btn.label || btn.name}: ir tx ${code} — gesendet`, "ok");
+    } else {
+      irLog(`${btn.label || btn.name}: ir tx ${code} — Fehler: ${r.error || r.output || "unbekannt"}`, "fail");
+    }
+  } catch (err) {
+    irLog(`${btn.label || btn.name}: ir tx ${code} — Fehler: ${err.message}`, "fail");
+  }
 });
+
+$("#btnIrScan").onclick = async () => {
+  if (!hardwareConnected) {
+    $("#irGuard").classList.remove("hidden");
+    irLog("Power-Code-Scan — nicht gestartet, kein Flipper verbunden", "fail");
+    return;
+  }
+  const btn = $("#btnIrScan");
+  btn.disabled = true;
+  const codes = [["NECext", "7F00", "F50A"], ["NEC", "04", "08"], ["NECext", "007F", "0AF5"], ["RC5", "00", "0C"]];
+  let i = 0;
+  const tick = setInterval(() => {
+    if (i < codes.length) {
+      $("#irScanProgress").textContent = `Sende Power-Code ${i + 1}/4: ${codes[i].join(" ")}`;
+      flashIr();
+      i++;
+    }
+  }, 600);
+  $("#irScanProgress").textContent = `Sende Power-Code 1/4: ${codes[0].join(" ")}`;
+  i = 1;
+  flashIr();
+  try {
+    const r = await post("/api/ir/blaupunkt-scan", { spacing: 0.6 });
+    clearInterval(tick);
+    if (r.ok === false && r.error_code === "NO_DEVICE") {
+      irLog("Power-Code-Scan — " + NO_FLIPPER_MSG, "fail");
+      $("#irScanProgress").textContent = "";
+    } else {
+      (r.results || []).forEach((x) => irLog(`Scan ${x.index}/4 (${x.label}): ${x.sent} — ${x.ok ? "gesendet" : "Fehler"}`, x.ok ? "ok" : "fail"));
+      $("#irScanProgress").textContent = "Scan fertig. Hat der Fernseher reagiert, passt der zuletzt gesendete Code, bevor er reagierte.";
+    }
+  } catch (e) {
+    clearInterval(tick);
+    irLog("Power-Code-Scan — Fehler: " + e.message, "fail");
+    $("#irScanProgress").textContent = "";
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("#btnIrSave").onclick = async () => {
+  if (!hardwareConnected) {
+    $("#irGuard").classList.remove("hidden");
+    irLog("Auf Flipper-SD speichern — nicht möglich, kein Flipper verbunden", "fail");
+    return;
+  }
+  try {
+    const r = await post("/api/ir/blaupunkt-save", {});
+    if (r.ok) {
+      irLog(`Gespeichert: ${r.path} (${(r.signals || []).length} Signale)`, "ok");
+      loadSd("/ext/infrared");
+    } else irLog("Speichern fehlgeschlagen: " + (r.error || ""), "fail");
+  } catch (e) { irLog("Speichern fehlgeschlagen: " + e.message, "fail"); }
+};
 
 async function loadSd(path) {
   $("#sdPath").value = path;

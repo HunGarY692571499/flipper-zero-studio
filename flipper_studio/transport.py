@@ -12,6 +12,7 @@ Die Befehle entsprechen der offiziellen Flipper-CLI (Prompt ">: ").
 from __future__ import annotations
 
 import glob
+import grp
 import os
 import re
 import threading
@@ -50,36 +51,276 @@ def _usb_ids_for(dev: str) -> tuple[int | None, int | None]:
     return None, None
 
 
-def list_serial_candidates() -> dict:
-    """Listet mögliche Flipper-Ports, ohne etwas zu öffnen."""
-    usb = []
-    for dev in sorted(glob.glob("/dev/ttyACM*")):
-        vid, pid = _usb_ids_for(dev)
-        by_id = ""
-        for link in glob.glob("/dev/serial/by-id/*"):
+RPC_HINT = ("Flipper ist im RPC-Modus oder von qFlipper belegt — qFlipper schließen "
+            "oder Flipper kurz ab- und anstecken.")
+
+
+class ConnectionError_(TransportError):
+    """Verbindungsfehler mit maschinenlesbarem Code."""
+
+    def __init__(self, message: str, code: str = "HANDSHAKE_TIMEOUT"):
+        super().__init__(message)
+        self.code = code
+
+
+def default_serial_group() -> str:
+    """Arch/CachyOS nutzt 'uucp', Debian/Ubuntu 'dialout'."""
+    if os.path.exists("/etc/arch-release") or os.path.exists("/etc/cachyos-release"):
+        return "uucp"
+    if os.path.exists("/etc/debian_version"):
+        return "dialout"
+    return "uucp" if os.path.exists("/etc/arch-release") else "dialout"
+
+
+def repo_root() -> Path:
+    return Path(__file__).resolve().parent.parent
+
+
+def permission_fix_command(port: str, group: str) -> str:
+    rules = repo_root() / "42-flipperzero.rules"
+    return (f"sudo cp {rules} /etc/udev/rules.d/ && sudo udevadm control --reload-rules && "
+            f"sudo udevadm trigger && sudo usermod -aG {group} \"$USER\" && sudo chmod a+rw {port}")
+
+
+def flipper_name_from_by_id(by_id: str | None) -> str | None:
+    """usb-Flipper_Devices_Inc._Flipper_H1p0k_flip_H1p0k-if00 -> H1p0k"""
+    if not by_id:
+        return None
+    m = re.search(r"_Flipper_([A-Za-z0-9]+)_flip_", by_id)
+    if m:
+        return m.group(1)
+    m = re.search(r"Flipper[_-]([A-Za-z0-9]+)", by_id)
+    if m and m.group(1).lower() not in ("devices", "zero"):
+        return m.group(1)
+    return None
+
+
+def port_group_name(dev: str) -> str:
+    try:
+        return grp.getgrgid(os.stat(dev).st_gid).gr_name
+    except Exception:
+        return default_serial_group()
+
+
+def port_holders(dev: str) -> list[str]:
+    """Prozesse, die den Port offen halten (ohne den eigenen Prozess). Sicher, wirft nie."""
+    holders: list[str] = []
+    try:
+        real = os.path.realpath(dev)
+    except Exception:
+        return holders
+    me = os.getpid()
+    try:
+        pids = os.listdir("/proc")
+    except Exception:
+        return holders
+    for pid in pids:
+        if not pid.isdigit() or int(pid) == me:
+            continue
+        fd_dir = f"/proc/{pid}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except Exception:
+            continue
+        for fd in fds:
             try:
-                if os.path.realpath(link) == os.path.realpath(dev):
-                    by_id = os.path.basename(link)
+                if os.path.realpath(os.path.join(fd_dir, fd)) == real:
+                    try:
+                        name = Path(f"/proc/{pid}/comm").read_text().strip()
+                    except Exception:
+                        name = "Prozess"
+                    label = f"{name} (pid {pid})"
+                    if label not in holders:
+                        holders.append(label)
+                    break
             except Exception:
-                pass
-        is_flipper = (vid == FLIPPER_VID and pid == FLIPPER_PID) or "flipper" in by_id.lower()
-        usb.append({
-            "port": dev,
-            "vid": f"{vid:04x}" if vid is not None else None,
-            "pid": f"{pid:04x}" if pid is not None else None,
-            "by_id": by_id or None,
-            "is_flipper": bool(is_flipper),
-        })
+                continue
+    return holders
+
+
+def inspect_port(dev: str, kind: str = "usb") -> dict:
+    vid, pid = _usb_ids_for(dev) if kind == "usb" else (None, None)
+    by_id = ""
+    for link in glob.glob("/dev/serial/by-id/*"):
+        try:
+            if os.path.realpath(link) == os.path.realpath(dev):
+                by_id = os.path.basename(link)
+        except Exception:
+            pass
+    exists = os.path.exists(dev)
+    is_flipper = (vid == FLIPPER_VID and pid == FLIPPER_PID) or "flipper" in by_id.lower()
+    readable = exists and os.access(dev, os.R_OK)
+    writable = exists and os.access(dev, os.W_OK)
+    group = port_group_name(dev) if exists else default_serial_group()
+    busy = port_holders(dev) if exists else []
+    if not exists:
+        status = "fehlt"
+    elif busy:
+        status = "Belegt"
+    elif not (readable and writable):
+        status = f"Gesperrt ({group})"
+    else:
+        status = "Bereit"
+    return {
+        "port": dev,
+        "kind": kind,
+        "vid": f"{vid:04x}" if vid is not None else None,
+        "pid": f"{pid:04x}" if pid is not None else None,
+        "by_id": by_id or None,
+        "is_flipper": bool(is_flipper),
+        "flipper_name": flipper_name_from_by_id(by_id),
+        "exists": exists,
+        "readable": bool(readable),
+        "writable": bool(writable),
+        "permissions_ok": bool(readable and writable),
+        "group": group,
+        "busy_by": busy,
+        "status": status,
+        "fix_command": permission_fix_command(dev, group),
+    }
+
+
+def list_serial_candidates() -> dict:
+    """Listet mögliche Flipper-Ports mit Rechten, Gruppe, Belegung und Namen, ohne etwas zu öffnen."""
+    usb = [inspect_port(dev, "usb") for dev in sorted(glob.glob("/dev/ttyACM*"))]
     bt = []
     env_bt = os.environ.get("FLIPPER_BT_PORT")
     if env_bt:
-        bt.append({"port": env_bt, "source": "FLIPPER_BT_PORT", "exists": os.path.exists(env_bt)})
+        item = inspect_port(env_bt, "bluetooth")
+        item["source"] = "FLIPPER_BT_PORT"
+        bt.append(item)
     for dev in sorted(glob.glob("/dev/rfcomm*")):
-        bt.append({"port": dev, "source": "rfcomm", "exists": True})
+        item = inspect_port(dev, "bluetooth")
+        item["source"] = "rfcomm"
+        bt.append(item)
     for dev in ("/tmp/flipper-bt", "/tmp/ble-serial"):
         if os.path.exists(dev) and not any(b["port"] == dev for b in bt):
-            bt.append({"port": dev, "source": "ble-bridge", "exists": True})
-    return {"usb": usb, "bluetooth": bt}
+            item = inspect_port(dev, "bluetooth")
+            item["source"] = "ble-bridge"
+            bt.append(item)
+    return {"usb": usb, "bluetooth": bt, "default_group": default_serial_group()}
+
+
+def _step(key: str, title: str, ok: bool | None, detail: str, **extra) -> dict:
+    state = "ok" if ok else ("pending" if ok is None else "fail")
+    return {"key": key, "title": title, "ok": ok, "state": state, "detail": detail, **extra}
+
+
+def diagnose_connection(port: str | None = None, serial_factory=None, existing=None) -> dict:
+    """4-Schritt-Diagnose: USB erkannt, Rechte, Port frei, CLI-Handshake."""
+    cands = list_serial_candidates()
+    pool = cands["usb"] + [b for b in cands["bluetooth"] if b.get("exists")]
+    chosen = None
+    if port:
+        chosen = next((c for c in pool if c["port"] == port), None)
+        if chosen is None and os.path.exists(port):
+            chosen = inspect_port(port, "usb" if "ttyACM" in port else "bluetooth")
+    else:
+        flips = [c for c in cands["usb"] if c["is_flipper"]]
+        chosen = (flips or [c for c in cands["usb"]] or [b for b in cands["bluetooth"] if b.get("exists")] or [None])[0]
+        if existing is not None and getattr(existing, "port", None):
+            chosen = next((c for c in pool if c["port"] == existing.port), chosen)
+
+    steps = []
+    result = {
+        "ok": False,
+        "ports": cands,
+        "port": chosen["port"] if chosen else None,
+        "flipper_name": chosen.get("flipper_name") if chosen else None,
+        "error": None,
+        "error_code": None,
+        "fix_command": None,
+        "device": None,
+    }
+    if not chosen:
+        steps.append(_step("usb_detected", "1. USB-Port", False,
+                           "Kein Flipper an USB gefunden. USB-Kabel prüfen (Datenkabel, nicht nur Ladekabel)."))
+        for key, title in (("permissions_ok", "2. Rechte"), ("port_free", "3. Port frei"), ("cli_handshake", "4. Flipper-Antwort")):
+            steps.append(_step(key, title, None, "Nicht geprüft, weil kein Port gefunden wurde."))
+        result.update(steps=steps, error="Kein Flipper gefunden.", error_code="NO_DEVICE")
+        return result
+
+    dev = chosen["port"]
+    name = chosen.get("flipper_name")
+    label = f"{dev}" + (f" · Flipper {name}" if name else (" · Flipper Zero" if chosen.get("is_flipper") else ""))
+    steps.append(_step("usb_detected", "1. USB-Port", True, label))
+
+    own = existing is not None and getattr(existing, "port", None) == dev and existing.is_open()
+    perms_ok = bool(chosen.get("permissions_ok")) or own
+    group = chosen.get("group") or default_serial_group()
+    if perms_ok:
+        steps.append(_step("permissions_ok", "2. Rechte", True, f"Lesen und Schreiben erlaubt (Gruppe {group})."))
+    else:
+        fix = permission_fix_command(dev, group)
+        steps.append(_step("permissions_ok", "2. Rechte", False,
+                           f"Kein Lese-/Schreibzugriff auf {dev}. Der Port gehört der Gruppe {group}.",
+                           fix_command=fix, group=group))
+        steps.append(_step("port_free", "3. Port frei", None, "Nicht geprüft."))
+        steps.append(_step("cli_handshake", "4. Flipper-Antwort", None, "Nicht geprüft."))
+        result.update(steps=steps, error=f"Zugriff auf {dev} verweigert (Gruppe {group}).",
+                      error_code="PERMISSION_DENIED", fix_command=fix)
+        return result
+
+    busy = [] if own else list(chosen.get("busy_by") or [])
+    if busy:
+        steps.append(_step("port_free", "3. Port frei", False, "Port wird gehalten von: " + ", ".join(busy)))
+        steps.append(_step("cli_handshake", "4. Flipper-Antwort", None, "Nicht geprüft."))
+        result.update(steps=steps, error=f"{dev} ist belegt von " + ", ".join(busy) + ". Bitte dieses Programm schließen.",
+                      error_code="PORT_BUSY")
+        return result
+    steps.append(_step("port_free", "3. Port frei", True, "Kein anderes Programm hält den Port."))
+
+    transport = None
+    opened_here = False
+    try:
+        if own:
+            transport = existing
+        else:
+            mode = "bluetooth" if chosen.get("kind") == "bluetooth" else "usb"
+            transport = SerialFlipperTransport(dev, mode=mode, serial_factory=serial_factory)
+            opened_here = True
+        info = {}
+        out = transport.cli("device_info", timeout=5.0)
+        for line in out.splitlines():
+            if ":" in line:
+                k, _, v = line.partition(":")
+                info[k.strip()] = v.strip()
+        fname = info.get("hardware_name") or name
+        fork = info.get("firmware_origin_fork") or info.get("firmware_origin_git") or ""
+        version = info.get("firmware_version") or ""
+        detail = " · ".join(x for x in (f"Flipper {fname}" if fname else "Flipper Zero", fork, version) if x)
+        steps.append(_step("cli_handshake", "4. Flipper-Antwort", True, detail))
+        result.update(ok=True, steps=steps, flipper_name=fname, device={
+            "name": fname, "firmware": fork, "version": version, "port": dev,
+            "hardware_model": info.get("hardware_model", "Flipper Zero"),
+        })
+        return result
+    except Exception as e:
+        code = getattr(e, "code", None) or classify_error(e)
+        steps.append(_step("cli_handshake", "4. Flipper-Antwort", False, str(e)))
+        result.update(steps=steps, error=str(e), error_code=code)
+        return result
+    finally:
+        if opened_here and transport is not None:
+            transport.close()
+
+
+def classify_error(e: Exception) -> str:
+    code = getattr(e, "code", None)
+    if code:
+        return code
+    msg = str(e).lower()
+    if isinstance(e, PermissionError) or "permission" in msg or "errno 13" in msg or "zugriff verweigert" in msg or "access is denied" in msg:
+        return "PERMISSION_DENIED"
+    if "busy" in msg or "errno 16" in msg or "belegt" in msg or "resource temporarily unavailable" in msg or "exclusively lock" in msg:
+        return "PORT_BUSY"
+    if "rpc-modus" in msg:
+        return "RPC_MODE"
+    if "zeitüberschreitung" in msg or "timeout" in msg:
+        return "HANDSHAKE_TIMEOUT"
+    if "nicht gefunden" in msg or "no such file" in msg or "kein flipper" in msg:
+        return "NO_DEVICE"
+    return "HANDSHAKE_TIMEOUT"
 
 
 class FlipperTransport:
@@ -140,16 +381,77 @@ class SerialFlipperTransport(FlipperTransport):
         if self.serial_factory is None:
             raise TransportError("pyserial ist nicht installiert")
         try:
-            self.ser = self.serial_factory(self.port, self.baudrate, timeout=0.1)
+            try:
+                self.ser = self.serial_factory(self.port, self.baudrate, timeout=0.15, write_timeout=2.0,
+                                               dsrdtr=False, rtscts=False)
+            except TypeError:
+                self.ser = self.serial_factory(self.port, self.baudrate, timeout=0.15)
         except Exception as e:
-            raise TransportError(f"Port {self.port} kann nicht geöffnet werden: {e}") from e
+            code = classify_error(e)
+            raise ConnectionError_(f"Port {self.port} kann nicht geöffnet werden: {e}", code) from e
         time.sleep(0.1)
-        self._sync()
+        try:
+            self._sync()
+        except Exception:
+            self.close()
+            raise
+
+    def _drain_startup(self) -> bytes:
+        """Liest den Start-/Delfin-Banner ab, ohne zu blockieren."""
+        got = b""
+        try:
+            if hasattr(self.ser, "reset_input_buffer"):
+                # erst kurz warten, damit der Banner ankommen kann
+                time.sleep(0.15)
+                n = getattr(self.ser, "in_waiting", 0)
+                if n:
+                    got += self.ser.read(n)
+                self.ser.reset_input_buffer()
+        except Exception:
+            pass
+        return got
+
+    def _wait_prompt(self, timeout: float) -> tuple[bytes, bool]:
+        buf = b""
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            n = getattr(self.ser, "in_waiting", 0) or 1
+            chunk = self.ser.read(n)
+            if chunk:
+                buf += chunk
+                if PROMPT in buf:
+                    return buf, True
+            else:
+                time.sleep(0.01)
+        return buf, False
+
+    @staticmethod
+    def _looks_binary(data: bytes) -> bool:
+        if not data:
+            return False
+        weird = sum(1 for b in data if b not in (9, 10, 13) and (b < 32 or b > 126))
+        return weird > 0
 
     def _sync(self) -> None:
-        # Laufende Ausgaben abbrechen und Prompt holen
-        self.ser.write(b"\r")
-        self._read_until_prompt(self.timeout)
+        # 1. Startbanner abholen
+        drained = self._drain_startup()
+        # 2. Ctrl+C beendet eine laufende CLI-Unteranwendung, dann neue Zeile
+        self.ser.write(b"\x03\r\n")
+        buf, ok = self._wait_prompt(2.5)
+        if ok:
+            return
+        # 3. Einmal erneut Zeilenumbruch senden
+        self.ser.write(b"\r\n")
+        buf2, ok = self._wait_prompt(2.5)
+        if ok:
+            return
+        seen = drained + buf + buf2
+        if self._looks_binary(seen):
+            raise ConnectionError_(RPC_HINT, "RPC_MODE")
+        raise ConnectionError_(
+            f"Flipper antwortet nicht mit dem CLI-Prompt '>: ' auf {self.port}. "
+            "Kabel prüfen, Flipper kurz ab- und wieder anstecken.",
+            "HANDSHAKE_TIMEOUT")
 
     def is_open(self) -> bool:
         return bool(self.ser) and bool(getattr(self.ser, "is_open", True))
