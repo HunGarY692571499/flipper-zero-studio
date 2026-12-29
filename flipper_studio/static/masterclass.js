@@ -353,8 +353,9 @@ async function openProject(appid) {
   }
   const companion = files["companion/index.html"] || files["companion/dashboard.html"];
   $("#btnCompanion").classList.toggle("hidden", !companion);
-  if (companion) $("#companionFrame").src = "/api/projects/" + encodeURIComponent(appid) + "/preview/index.html";
-  const zip = "/api/projects/" + encodeURIComponent(appid) + "/export.zip";
+  const fz = (u) => (window.fzsUrl ? window.fzsUrl(u) : u);
+  if (companion) $("#companionFrame").src = fz("/api/projects/" + encodeURIComponent(appid) + "/preview/index.html");
+  const zip = fz("/api/projects/" + encodeURIComponent(appid) + "/export.zip");
   $("#btnExport").href = zip;
   $("#btnExportCode").href = zip;
   $("#previewCaption").textContent = "Live-Display · " + appid;
@@ -376,12 +377,9 @@ function sendAgent(prompt) {
   addTurn("<b>Du</b><div>" + escapeHtml(prompt) + "</div>", "user");
   const params = new URLSearchParams({ prompt });
   if (studioApp) params.set("appid", studioApp);
-  const es = new EventSource("/api/agent/stream?" + params.toString());
-  es.onmessage = (msg) => {
-    const ev = JSON.parse(msg.data);
+  streamEvents("/api/agent/stream?" + params.toString(), (ev) => {
     if (ev.type === "result") {
       showResult(ev);
-      es.close();
       return;
     }
     if (ev.type === "done" || ev.type === "start") {
@@ -389,8 +387,30 @@ function sendAgent(prompt) {
       return;
     }
     addTurn("<span>" + escapeHtml(stepLabel(ev)) + "</span>" + (ev.type === "plan" ? "<div>" + escapeHtml(ev.text || "") + "</div>" : ""));
+  }).catch(() => {});
+}
+
+async function streamEvents(url, onEvent) {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) throw new Error("Stream nicht verfügbar");
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  const handle = (chunk) => {
+    const line = chunk.split("\n").find((l) => l.startsWith("data:"));
+    if (line) onEvent(JSON.parse(line.slice(5).trim()));
   };
-  es.onerror = () => es.close();
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      handle(buf.slice(0, idx));
+      buf = buf.slice(idx + 2);
+    }
+  }
+  if (buf.trim()) handle(buf);
 }
 
 $("#starterChips").addEventListener("click", (e) => {

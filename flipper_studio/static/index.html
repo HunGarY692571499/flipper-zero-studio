@@ -3,16 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flipper Zero Studio</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><rect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%2307080b%22/><rect x=%226%22 y=%2211%22 width=%2220%22 height=%2210%22 rx=%223%22 fill=%22%23ff8c00%22/></svg>">
-<link rel="stylesheet" href="/static/masterclass.css">
-<link rel="stylesheet" href="/static/studios.css">
+<title>SONARIS · Flipper Zero Studio</title>
+<link rel="icon" type="image/svg+xml" href="static/brand/favicon.svg">
+<link rel="stylesheet" href="static/masterclass.css">
+<link rel="stylesheet" href="static/studios.css">
+<link rel="stylesheet" href="static/sonaris.css">
 </head>
 <body>
+<div class="sonaris-intro" id="sonarisIntro" aria-hidden="true">
+  <span class="ring"></span><span class="ring r2"></span><span class="ring r3"></span>
+  <img src="static/brand/sonaris-logo.svg" alt="">
+  <div class="n">SONARIS</div>
+  <div class="s">Flipper Zero Studio</div>
+  <div class="bar"><i></i></div>
+</div>
 <header class="topbar">
   <div class="wordmark">
-    <span class="mark" aria-hidden="true"></span>
-    <span>FLIPPER STUDIO</span>
+    <img class="brand-logo" src="static/brand/sonaris-logo.svg" alt="SONARIS Logo" width="38" height="38">
+    <span class="brand-text"><span class="brand-name">SONARIS</span><span class="brand-sub">Flipper Zero Studio</span></span>
   </div>
   <nav class="views" id="views">
     <button data-view="studio" class="active">Studio</button>
@@ -28,6 +36,7 @@
     <button class="pill connect" id="btnConnect"><span class="dot" id="connDot"></span><span id="connLabel">Gerät verbinden</span></button>
   </div>
 </header>
+<div class="hosted-note hidden" id="hostedNote"><b>Online-Demo:</b> Hier läuft die VM-Sandbox. Eine echte USB- oder Bluetooth-Verbindung zum Flipper gibt es nur in der lokalen Installation. API-Schlüssel bleiben nur in diesem Browser und werden nicht auf dem Server gespeichert.</div>
 
 <main>
   <section class="view active" id="view-studio">
@@ -62,7 +71,7 @@
     <section class="stage">
       <div class="keylight" aria-hidden="true"></div>
       <div class="flipper real" id="flipper">
-        <img class="flipper-photo" id="flipperPhoto" src="/static/flipper-real.png" alt="Flipper Zero" draggable="false">
+        <img class="flipper-photo" id="flipperPhoto" src="static/flipper-real.png" alt="Flipper Zero" draggable="false">
         <div class="lcd" style="left:27.969%;top:25.694%;width:31.562%;height:32.917%">
           <canvas id="studioOled" width="128" height="64" aria-label="Live-Display 128 mal 64"></canvas>
           <div class="pixel-grid" aria-hidden="true"></div>
@@ -413,7 +422,7 @@
 
       <section class="studio-stage">
         <div class="flipper real studio-flipper">
-          <img class="flipper-photo" src="/static/flipper-real.png" alt="Flipper Zero" draggable="false">
+          <img class="flipper-photo" src="static/flipper-real.png" alt="Flipper Zero" draggable="false">
           <div class="lcd" style="left:27.969%;top:25.694%;width:31.562%;height:32.917%">
             <canvas id="mediaOled" width="128" height="64" aria-label="Flipper-Display 128 mal 64"></canvas>
             <div class="pixel-grid" aria-hidden="true"></div>
@@ -475,7 +484,7 @@
 
       <section class="studio-stage music-stage">
         <div class="flipper real studio-flipper">
-          <img class="flipper-photo" src="/static/flipper-real.png" alt="Flipper Zero" draggable="false">
+          <img class="flipper-photo" src="static/flipper-real.png" alt="Flipper Zero" draggable="false">
           <div class="lcd" style="left:27.969%;top:25.694%;width:31.562%;height:32.917%">
             <canvas id="musicOled" width="128" height="64" aria-label="Flipper-Display 128 mal 64"></canvas>
             <div class="pixel-grid" aria-hidden="true"></div>
@@ -595,7 +604,8 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<script src="/static/masterclass.js"></script>
-<script src="/static/studios.js"></script>
+<script src="static/session.js"></script>
+<script src="static/masterclass.js"></script>
+<script src="static/studios.js"></script>
 </body>
 </html>

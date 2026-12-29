@@ -45,7 +45,7 @@ SAFE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]*$")
 
 
 def workspace() -> Path:
-    return actions.WORKSPACE
+    return actions.workspace_root()
 
 
 def project_dir(appid: str) -> Path:

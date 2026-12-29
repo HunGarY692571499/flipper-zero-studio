@@ -25,6 +25,16 @@ from .vm_sandbox import PROJECT_ROOT, SandboxError, parse_ir_file
 
 WORKSPACE = Path(os.environ.get("FLIPPER_STUDIO_WORKSPACE", str(PROJECT_ROOT / "workspace_apps")))
 
+
+def workspace_root() -> Path:
+    """Projektordner. Im Hosted-Modus (öffentlicher Space) getrennt pro Browser-Sitzung."""
+    from . import providers
+    base = Path(WORKSPACE)
+    sid = providers.current_session()
+    if sid and providers.hosted_mode():
+        return base / sid
+    return base
+
 IR_PRESETS = {
     "blaupunkt_tv": {"file": "Blaupunkt_TV.ir", "title": "Blaupunkt TV",
                      "source": "Flipper-IRDB (Lucaslhm/Flipper-IRDB), TVs/Blaupunkt/Blaupunkt.ir"},
@@ -59,6 +69,8 @@ def status() -> dict:
     st = m.status()
     st["ufbt_installed"] = shutil.which("ufbt") is not None
     st["studio_version"] = "1.0.0"
+    from . import providers
+    st["hosted"] = providers.hosted_mode()
     return st
 
 
@@ -521,7 +533,7 @@ def app_scaffold(name: str, template: str | None = None, prompt: str = "", save:
     sc = scaffold(name, template, prompt)
     m = _mgr()
     if save:
-        d = WORKSPACE / sc["appid"]
+        d = workspace_root() / sc["appid"]
         d.mkdir(parents=True, exist_ok=True)
         for fn, content in sc["files"].items():
             (d / fn).write_text(content, encoding="utf-8")
@@ -535,7 +547,7 @@ def app_scaffold(name: str, template: str | None = None, prompt: str = "", save:
 
 
 def _project_dir(appid: str) -> Path:
-    return WORKSPACE / slugify(appid)
+    return workspace_root() / slugify(appid)
 
 
 def app_build(appid: str, source: str | None = None) -> dict:

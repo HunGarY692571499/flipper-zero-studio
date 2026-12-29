@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SONARIS Logo">
+  <rect width="64" height="64" rx="14" fill="#050A14"/>
+  <circle cx="32" cy="32" r="29" fill="none" stroke="#0E2236" stroke-width="1.5"/>
+  <g fill="none" stroke="#22D3EE" stroke-linecap="round">
+    <path d="M40 20 A14 14 0 0 1 40 44" stroke-width="3"/>
+    <path d="M46 14 A22 22 0 0 1 46 50" stroke-width="3" opacity=".75"/>
+    <path d="M52 8 A30 30 0 0 1 52 56" stroke-width="3" opacity=".45"/>
+  </g>
+  <path d="M14 50 C15 36 20 22 33 9 C31 20 31 30 35 39 C37 44 40 47 43 50 C34 47 24 47 14 50 Z" fill="#FF8200"/>
+  <path d="M14 50 C22 48 31 48 39 50" fill="none" stroke="#050A14" stroke-width="1.6"/>
+</svg>

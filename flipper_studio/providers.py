@@ -6,8 +6,11 @@ gemeinsam verwaltet. Einstellungen liegen in ~/.config/flipper-zero-studio/provi
 """
 from __future__ import annotations
 
+import base64
+import contextvars
 import json
 import os
+import re
 import shutil
 import subprocess
 import urllib.error
@@ -46,6 +49,59 @@ class ProviderError(Exception):
     pass
 
 
+# ---- Hosted-Modus (z. B. Hugging Face Space) -------------------------------
+# Auf einem öffentlichen Server dürfen API-Schlüssel nicht in einer gemeinsamen
+# providers.json landen. Dort schickt jeder Browser seine eigenen Einstellungen
+# pro Request im Header X-FZS-Providers mit; der Server hält sie nur für die
+# Dauer des Requests im Kontext und schreibt nichts auf die Platte.
+_REQUEST: contextvars.ContextVar = contextvars.ContextVar("flipper_studio_request", default=None)
+_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def hosted_mode() -> bool:
+    flag = os.environ.get("FLIPPER_STUDIO_HOSTED", "").strip().lower()
+    if flag in ("1", "true", "yes", "on"):
+        return True
+    if flag in ("0", "false", "no", "off"):
+        return False
+    return bool(os.environ.get("SPACE_ID"))
+
+
+def bind_request(session: str = "", providers_header: str = ""):
+    """Setzt Session-ID und (im Hosted-Modus) Browser-Anbieter für den aktuellen Request."""
+    sid = session.strip() if session else ""
+    if not _SESSION_RE.match(sid):
+        sid = ""
+    cfg = None
+    if providers_header and len(providers_header) < 16384:
+        try:
+            data = json.loads(base64.b64decode(providers_header.encode("ascii"), validate=True).decode("utf-8"))
+            if isinstance(data, dict):
+                provs = data.get("providers") if isinstance(data.get("providers"), dict) else {}
+                clean = {}
+                for pid, entry in provs.items():
+                    if pid in PROVIDERS and isinstance(entry, dict):
+                        clean[pid] = {k: str(v)[:4096] for k, v in entry.items()
+                                      if k in ("api_key", "model", "base_url", "label") and isinstance(v, (str, int, float))}
+                active = data.get("active") if data.get("active") in PROVIDERS else ""
+                cfg = {"active": active or "", "providers": clean}
+        except Exception:
+            cfg = None
+    return _REQUEST.set({"session": sid, "cfg": cfg})
+
+
+def reset_request(token) -> None:
+    try:
+        _REQUEST.reset(token)
+    except Exception:
+        pass
+
+
+def current_session() -> str:
+    req = _REQUEST.get()
+    return (req or {}).get("session", "")
+
+
 def config_path() -> Path:
     env = os.environ.get("FLIPPER_STUDIO_CONFIG")
     if env:
@@ -55,6 +111,12 @@ def config_path() -> Path:
 
 
 def load_config() -> dict:
+    if hosted_mode():
+        req = _REQUEST.get()
+        cfg = (req or {}).get("cfg")
+        if isinstance(cfg, dict):
+            return {"active": cfg.get("active", ""), "providers": {k: dict(v) for k, v in cfg.get("providers", {}).items()}}
+        return {"active": "", "providers": {}}
     p = config_path()
     if p.exists():
         try:
@@ -69,6 +131,11 @@ def load_config() -> dict:
 
 
 def save_config(cfg: dict) -> Path:
+    if hosted_mode():
+        req = _REQUEST.get()
+        if req is not None:
+            req["cfg"] = {"active": cfg.get("active", ""), "providers": {k: dict(v) for k, v in cfg.get("providers", {}).items()}}
+        return config_path()
     p = config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -99,8 +166,11 @@ def _settings(pid: str, cfg: dict | None = None) -> dict:
     cfg = cfg or load_config()
     spec = PROVIDERS[pid]
     saved = cfg.get("providers", {}).get(pid, {})
-    key = saved.get("api_key") or (os.environ.get(spec["env"]) if spec.get("env") else "") or ""
-    source = "config" if saved.get("api_key") else ("env" if key else "")
+    env_key = (os.environ.get(spec["env"]) if spec.get("env") else "") or ""
+    if hosted_mode():
+        env_key = ""  # Server-Umgebungsvariablen gehören dem Betreiber, nicht den Besuchern
+    key = saved.get("api_key") or env_key
+    source = ("browser" if hosted_mode() else "config") if saved.get("api_key") else ("env" if key else "")
     return {
         "api_key": key,
         "key_source": source,
@@ -162,7 +232,9 @@ def list_providers(check_ollama: bool = True) -> dict:
             item.update({"base_url": s["base_url"], "env": spec.get("env"), "key_masked": mask_key(s["api_key"]),
                          "key_source": s["key_source"], "configured": is_configured(pid, cfg)})
         out.append(item)
-    return {"active": active_provider(cfg), "config_path": str(config_path()), "providers": out}
+    hosted = hosted_mode()
+    return {"active": active_provider(cfg), "config_path": "Browser (nur diese Sitzung)" if hosted else str(config_path()),
+            "storage": "browser" if hosted else "server", "hosted": hosted, "providers": out}
 
 
 def active_provider(cfg: dict | None = None) -> str:
@@ -186,7 +258,8 @@ def set_active(pid: str) -> dict:
     cfg = load_config()
     cfg["active"] = pid
     save_config(cfg)
-    return {"ok": True, "active": pid, "configured": is_configured(pid, cfg)}
+    return {"ok": True, "active": pid, "configured": is_configured(pid, cfg),
+            "storage": "browser" if hosted_mode() else "server"}
 
 
 def update_provider(pid: str, api_key: str | None = None, model: str | None = None,
@@ -211,7 +284,8 @@ def update_provider(pid: str, api_key: str | None = None, model: str | None = No
     save_config(cfg)
     s = _settings(pid, cfg)
     return {"ok": True, "id": pid, "model": s["model"], "base_url": s["base_url"],
-            "key_masked": mask_key(s["api_key"]), "configured": is_configured(pid, cfg)}
+            "key_masked": mask_key(s["api_key"]), "configured": is_configured(pid, cfg),
+            "storage": "browser" if hosted_mode() else "server"}
 
 
 # ---------------------------------------------------------------- Requests

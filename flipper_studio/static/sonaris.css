@@ -1,0 +1,89 @@
+/* SONARIS Brand – Flipper Zero Studio */
+@font-face { font-family: "Rajdhani"; src: url("fonts/Rajdhani-Medium.ttf") format("truetype"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("fonts/Rajdhani-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Rajdhani"; src: url("fonts/Rajdhani-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Orbitron"; src: url("fonts/Orbitron-VariableFont_wght.ttf") format("truetype"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/JetBrainsMono-VariableFont_wght.ttf") format("truetype"); font-weight: 100 800; font-display: swap; }
+
+:root {
+  --bg: #04070e;
+  --navy: #071426;
+  --navy-2: #0b1d33;
+  --text: #e8eef6;
+  --muted: #8fa3ba;
+  --orange: #ff8200;
+  --amber: #ff8200;
+  --cyan: #22d3ee;
+  --emerald: #22d3ee;
+  --line: rgba(120, 170, 220, .14);
+  --edge: rgba(120, 170, 220, .16);
+  --glass: rgba(7, 16, 30, .78);
+  --tile: rgba(8, 18, 33, .86);
+  --sans: "Rajdhani", "Segoe UI", system-ui, sans-serif;
+  --hud: "Orbitron", "Rajdhani", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+html, body { background: radial-gradient(1200px 600px at 80% -10%, rgba(34, 211, 238, .07), transparent 60%), radial-gradient(900px 500px at 0% 110%, rgba(255, 130, 0, .06), transparent 60%), var(--bg); font-family: var(--sans); font-size: 15px; }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .35;
+  background-image: linear-gradient(rgba(34, 211, 238, .035) 1px, transparent 1px), linear-gradient(90deg, rgba(34, 211, 238, .035) 1px, transparent 1px); background-size: 32px 32px; }
+header.topbar, main { position: relative; z-index: 1; }
+
+/* Wortmarke */
+.wordmark { gap: 12px; }
+.wordmark .mark { display: none; }
+.wordmark .brand-logo { width: 38px; height: 38px; filter: drop-shadow(0 0 8px rgba(34, 211, 238, .35)); }
+.wordmark .brand-text { display: flex; flex-direction: column; line-height: 1; }
+.wordmark .brand-name { font-family: var(--hud); font-weight: 800; font-size: 17px; letter-spacing: .22em; color: #fff; }
+.wordmark .brand-sub { font-family: var(--sans); font-weight: 600; font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: var(--orange); margin-top: 4px; }
+.topbar { background: linear-gradient(180deg, rgba(7, 20, 38, .95), rgba(4, 7, 14, .92)); border-bottom: 1px solid rgba(34, 211, 238, .18); box-shadow: 0 1px 0 rgba(255, 130, 0, .12); }
+
+/* Tabs */
+.views button { font-family: var(--sans); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #9fb2c8; transition: color .15s, background .15s; }
+.views button:hover { color: #fff; background: rgba(34, 211, 238, .06); }
+.views button.active { color: #fff; }
+.views button.active::after { background: var(--orange) !important; box-shadow: 0 0 12px rgba(255, 130, 0, .75) !important; }
+
+/* Buttons, Pills, Chips */
+button, .btnlink { font-family: var(--sans); font-weight: 700; letter-spacing: .06em; }
+button.primary, .btn.primary { background: linear-gradient(180deg, #ff9a2e, var(--orange)); color: #140a00; border-color: transparent; }
+.pill { border-color: rgba(34, 211, 238, .28); background: rgba(7, 20, 38, .8); font-family: var(--mono); font-size: 11px; letter-spacing: .08em; }
+.pill .dot.on, .dot.on { background: var(--cyan); box-shadow: 0 0 10px rgba(34, 211, 238, .8); }
+.pill.connect.linked { border-color: rgba(34, 211, 238, .6); color: var(--cyan); }
+.spill.active { color: #140a00; background: var(--orange); }
+.glass, .studio-side, .prov-tile { border-color: var(--edge); }
+.prov-tile:hover { border-color: rgba(34, 211, 238, .45); }
+h1, h2, .studio-head h1, .col-head h2 { font-family: var(--hud); letter-spacing: .08em; }
+.studio-head h1 { font-size: 18px; }
+input, select, textarea { font-family: var(--sans); }
+.console, code, pre, #editor { font-family: var(--mono) !important; }
+.toast { font-family: var(--sans); font-weight: 600; border: 1px solid rgba(34, 211, 238, .35); background: rgba(7, 20, 38, .96); }
+.toast.err { border-color: rgba(248, 113, 113, .5); }
+.drop:hover, .drop.over { border-color: var(--cyan); }
+.player input[type=range] { accent-color: var(--orange); }
+
+/* Sonar-Puls (dezent) */
+@keyframes sonarPulse { 0% { box-shadow: 0 0 0 0 rgba(34, 211, 238, .45); } 70% { box-shadow: 0 0 0 9px rgba(34, 211, 238, 0); } 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); } }
+.wordmark .brand-logo { animation: sonarGlow 3.2s ease-in-out infinite; }
+@keyframes sonarGlow { 0%, 100% { filter: drop-shadow(0 0 4px rgba(34, 211, 238, .25)); } 50% { filter: drop-shadow(0 0 12px rgba(34, 211, 238, .6)); } }
+.status-led.on, #connDot.on { animation: sonarPulse 2.4s ease-out infinite; }
+
+/* Hosted-Hinweis */
+.hosted-note { position: relative; z-index: 2; padding: 7px 22px; font-size: 13px; font-weight: 600; color: #cfe9f2; background: rgba(34, 211, 238, .08); border-bottom: 1px solid rgba(34, 211, 238, .25); }
+.hosted-note b { color: var(--cyan); }
+.hosted-note.hidden { display: none; }
+body.hosted main { height: calc(100vh - 64px - 34px); }
+
+/* Intro */
+.sonaris-intro { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: radial-gradient(circle at center, #0a1a30 0%, #04070e 70%); transition: opacity .55s ease; cursor: pointer; }
+.sonaris-intro.done { opacity: 0; pointer-events: none; }
+.sonaris-intro .ring { position: absolute; width: 150px; height: 150px; border-radius: 50%; border: 2px solid rgba(34, 211, 238, .55); animation: introRing 1.8s ease-out infinite; }
+.sonaris-intro .ring.r2 { animation-delay: .6s; }
+.sonaris-intro .ring.r3 { animation-delay: 1.2s; }
+@keyframes introRing { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.6); opacity: 0; } }
+.sonaris-intro img { width: 128px; height: 128px; position: relative; }
+.sonaris-intro .n { font-family: var(--hud); font-weight: 800; font-size: 40px; letter-spacing: .34em; color: #fff; margin-left: .34em; }
+.sonaris-intro .s { font-family: var(--sans); font-weight: 600; letter-spacing: .32em; text-transform: uppercase; color: var(--orange); font-size: 14px; }
+.sonaris-intro .bar { width: 220px; height: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 8px; }
+.sonaris-intro .bar i { display: block; height: 100%; width: 40%; background: linear-gradient(90deg, var(--orange), var(--cyan)); animation: introBar 1.4s ease-in-out infinite; }
+@keyframes introBar { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+@media (prefers-reduced-motion: reduce) { .sonaris-intro .ring, .sonaris-intro .bar i, .wordmark .brand-logo { animation: none; } }

@@ -17,6 +17,41 @@ STATIC = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="Flipper Zero Studio", version="1.0.0")
 
 
+class BrowserSessionMiddleware:
+    """Liest Browser-Sitzung (X-FZS-Session oder ?fzs_session=) und im Hosted-Modus
+    die Anbieter-Einstellungen des Browsers (X-FZS-Providers) pro Request."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        from urllib.parse import parse_qs
+        from . import providers
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        session = headers.get("x-fzs-session", "")
+        if not session:
+            session = (parse_qs(scope.get("query_string", b"").decode("latin-1")).get("fzs_session") or [""])[0]
+        token = providers.bind_request(session, headers.get("x-fzs-providers", ""))
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            providers.reset_request(token)
+
+
+app.add_middleware(BrowserSessionMiddleware)
+
+
+def _chat_session(requested: str = "default") -> str:
+    from . import providers
+    sid = providers.current_session()
+    if sid and providers.hosted_mode() and (not requested or requested == "default"):
+        return "browser-" + sid
+    return requested or "default"
+
+
 def _err(e: Exception) -> JSONResponse:
     return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=400)
 
@@ -515,7 +550,9 @@ def api_agent_stream(prompt: str, appid: str = "", provider: str = ""):
                 q.put({"type": "error", "text": str(e)})
             q.put(None)
 
-        threading.Thread(target=worker, daemon=True).start()
+        import contextvars
+        ctx = contextvars.copy_context()
+        threading.Thread(target=ctx.run, args=(worker,), daemon=True).start()
         while True:
             ev = q.get()
             if ev is None:
@@ -802,7 +839,7 @@ def api_chat_status():
 @app.get("/api/chat/history")
 def api_chat_history(session: str = "default"):
     from . import agent_chat
-    return agent_chat.history(session)
+    return agent_chat.history(_chat_session(session))
 
 
 @app.post("/api/chat/send")
@@ -810,7 +847,7 @@ async def api_chat_send(request: Request):
     from . import agent_chat
     b = await _body(request)
     try:
-        r = await run_in_threadpool(agent_chat.chat, b.get("message", ""), b.get("session", "default"),
+        r = await run_in_threadpool(agent_chat.chat, b.get("message", ""), _chat_session(b.get("session", "default")),
                                     b.get("provider") or None, bool(b.get("force_local")))
         if not r.get("ok"):
             return JSONResponse(r, status_code=400)
@@ -823,7 +860,7 @@ async def api_chat_send(request: Request):
 async def api_chat_clear(request: Request):
     from . import agent_chat
     b = await _body(request)
-    return agent_chat.clear(b.get("session", "default"))
+    return agent_chat.clear(_chat_session(b.get("session", "default")))
 
 
 

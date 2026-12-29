@@ -1,0 +1,9 @@
+.venv/
+.git/
+screens/
+tests/
+sandbox_sd/
+workspace_apps/
+__pycache__/
+*.pyc
+.env
