@@ -365,7 +365,7 @@ async function openProject(appid) {
 function showResult(result) {
   studioApp = result.appid || studioApp;
   const versions = (result.versions || []).slice(-4).map((v) => `<button data-rollback="${escapeHtml(v.version)}">${escapeHtml(v.version)}</button>`).join("");
-  addTurn(`<b>${escapeHtml(result.summary || "Fertig")}</b><div>Live auf Flipper</div><div class="versions">${versions}${versions ? '<button data-rollback="prev">Rollback</button>' : ""}</div>`, "done");
+  addTurn(`<div class="md-body">${window.renderMarkdown ? window.renderMarkdown(result.summary || "Fertig") : escapeHtml(result.summary || "Fertig")}</div><div class="muted small">Live auf Flipper</div><div class="versions">${versions}${versions ? '<button data-rollback="prev">Rollback</button>' : ""}</div>`, "done");
   if (result.banner) $("#providerBanner").classList.remove("hidden");
   openProject(studioApp).catch((e) => toast(e.message, true));
   loadProjects().catch(() => {});
@@ -386,7 +386,7 @@ function sendAgent(prompt) {
       if (ev.banner) $("#providerBanner").classList.remove("hidden");
       return;
     }
-    addTurn("<span>" + escapeHtml(stepLabel(ev)) + "</span>" + (ev.type === "plan" ? "<div>" + escapeHtml(ev.text || "") + "</div>" : ""));
+    addTurn("<span>" + escapeHtml(stepLabel(ev)) + "</span>" + (ev.type === "plan" ? "<div>" + (window.renderMarkdown ? window.renderMarkdown(ev.text || "") : escapeHtml(ev.text || "")) + "</div>" : ""));
   }).catch(() => {});
 }
 
@@ -766,7 +766,7 @@ function providerCard(p, active) {
     <div class="tile-fields">${fields}</div>
     <div class="tile-actions">
       <button class="primary" data-save="${p.id}">Speichern &amp; Aktivieren</button>
-      <button data-test="${p.id}">Testen</button>
+      <button data-test="${p.id}">Testen</button><button data-models="${p.id}">Modelle laden</button>
       ${saved ? `<button class="danger" data-clear="${p.id}">Key löschen</button>` : ""}
     </div>
     <div class="tile-result" id="test-${p.id}"></div>
@@ -813,6 +813,7 @@ $("#provGrid").addEventListener("click", async (e) => {
   const test = e.target.closest("[data-test]");
   const clear = e.target.closest("[data-clear]");
   const redetect = e.target.closest("[data-redetect]");
+  const fetchMod = e.target.closest("[data-models]");
   try {
     if (save) {
       const id = save.dataset.save;
@@ -847,6 +848,19 @@ $("#provGrid").addEventListener("click", async (e) => {
       const r = await post("/api/providers/test", { id });
       out.className = "tile-result " + (r.ok ? "ok" : "fail");
       out.textContent = (r.ok ? "✓ Verbunden · " : "✕ Nicht bereit · ") + (r.detail || "");
+    }
+    if (fetchMod) {
+      const id = fetchMod.dataset.models;
+      const out = $("#test-" + id);
+      out.className = "tile-result";
+      out.textContent = "Lade Modellliste …";
+      const r = await api("/api/providers/models?id=" + encodeURIComponent(id));
+      const dl = $("#models-" + id);
+      if (dl && Array.isArray(r.models) && r.models.length) {
+        dl.innerHTML = r.models.map((m) => '<option value="' + escapeHtml(m) + '"></option>').join("");
+      }
+      out.className = "tile-result " + (r.ok ? "ok" : "fail");
+      out.textContent = r.ok ? ("✓ " + r.models.length + " Modelle live geladen") : ("✕ " + (r.error || "Konnte Modelle nicht laden"));
     }
   } catch (err) { toast(err.message, true); }
 });

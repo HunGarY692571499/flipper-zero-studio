@@ -197,7 +197,7 @@ def test_music_api_and_save(client, isolated_env):
     s = client.post("/api/music/save", json={"fmf": r["fmf"], "name": "cyber"}).json()
     assert s["path"] == "/ext/music_player/cyber.fmf"
     pl = client.post("/api/music/save", json={"fmf": r["fmf"], "name": "cyber", "play": True}).json()
-    assert pl["ok"] and pl["cli"] == "loader open Music_Player"
+    assert pl["ok"] and "loader open" in pl["cli"] and "/ext/music_player/cyber.fmf" in pl["cli"]
 
 
 # ---------------------------------------------------------------- Agent-Chat & MCP

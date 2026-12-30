@@ -28,9 +28,19 @@ class BrowserSessionMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        from urllib.parse import parse_qs
+        from urllib.parse import parse_qs, urlparse
         from . import providers
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        if not providers.hosted_mode():
+            allowed = {"127.0.0.1", "localhost", "::1", "testserver"}
+            host_hdr = headers.get("host", "")
+            host_name = host_hdr.split(":")[0].strip("[]").lower() if host_hdr else ""
+            origin_hdr = headers.get("origin", "")
+            origin_host = (urlparse(origin_hdr).hostname or "").lower() if origin_hdr else ""
+            if (host_name and host_name not in allowed) or (origin_host and origin_host not in allowed):
+                resp = JSONResponse({"ok": False, "error": "Zugriff nur lokal über 127.0.0.1 / localhost erlaubt."}, status_code=403)
+                await resp(scope, receive, send)
+                return
         session = headers.get("x-fzs-session", "")
         if not session:
             session = (parse_qs(scope.get("query_string", b"").decode("latin-1")).get("fzs_session") or [""])[0]
@@ -70,9 +80,19 @@ def favicon():
     return Response(status_code=204)
 
 
+def _asset_version() -> str:
+    mtimes = [int(fp.stat().st_mtime) for fp in STATIC.glob("*") if fp.is_file()]
+    return str(max(mtimes) if mtimes else 1)
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    from fastapi.responses import HTMLResponse
+    import re as _re
+    v = _asset_version()
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = _re.sub(r'(href|src)="(static/[^"?]+\.(?:css|js|svg))"', rf'\1="\2?v={v}"', html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
 @app.get("/api/status")
@@ -464,6 +484,15 @@ async def api_providers_test(request: Request):
     b = await _body(request)
     try:
         return providers.test_provider(b.get("id", ""))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/providers/models")
+async def api_providers_models(id: str):
+    from . import providers
+    try:
+        return await run_in_threadpool(providers.fetch_models, id)
     except Exception as e:
         return _err(e)
 
@@ -862,6 +891,38 @@ async def api_chat_clear(request: Request):
     b = await _body(request)
     return agent_chat.clear(_chat_session(b.get("session", "default")))
 
+
+
+
+
+@app.get("/api/media/library")
+def api_media_library():
+    from . import media_studio
+    return media_studio.list_library()
+
+
+@app.get("/api/media/load")
+def api_media_load(path: str):
+    from . import media_studio
+    try:
+        return media_studio.load_from_library(path)
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/music/library")
+def api_music_library():
+    from . import music_studio
+    return music_studio.list_library()
+
+
+@app.get("/api/music/load")
+def api_music_load(path: str):
+    from . import music_studio
+    try:
+        return music_studio.load_from_library(path)
+    except Exception as e:
+        return _err(e)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

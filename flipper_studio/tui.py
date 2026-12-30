@@ -572,7 +572,7 @@ def headless_demo(width: int = 120) -> str:
     """Nicht-interaktiver Snapshot für Tests und schnelle Vorschau."""
     mgr = get_manager()
     st = mgr.sandbox.screen_state()
-    lines = ["FLIPPER ZERO STUDIO  [" + mgr.active.mode_label + "]"]
+    lines = ["SONARIS · FLIPPER ZERO STUDIO  [" + mgr.active.mode_label + "]"]
     for mood in ("swim", "coding", "waves", "happy"):
         lines.append(f"--- Delfin: {mood} ---")
         lines.append(dolphin.dolphin_frame(mood, 0))

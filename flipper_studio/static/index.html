@@ -23,7 +23,8 @@
     <span class="brand-text"><span class="brand-name">SONARIS</span><span class="brand-sub">Flipper Zero Studio</span></span>
   </div>
   <nav class="views" id="views">
-    <button data-view="studio" class="active">Studio</button>
+    <button data-view="home" class="active">Start</button>
+    <button data-view="studio">Studio</button>
     <button data-view="media">Grafik &amp; Video</button>
     <button data-view="music">Musik</button>
     <button data-view="chat">Agent-Chat</button>
@@ -39,7 +40,66 @@
 <div class="hosted-note hidden" id="hostedNote"><b>Online-Demo:</b> Hier läuft die VM-Sandbox. Eine echte USB- oder Bluetooth-Verbindung zum Flipper gibt es nur in der lokalen Installation. API-Schlüssel bleiben nur in diesem Browser und werden nicht auf dem Server gespeichert.</div>
 
 <main>
-  <section class="view active" id="view-studio">
+  <section class="view active" id="view-home">
+    <div class="home-shell">
+      <div class="console-hero">
+        <div class="hero-left">
+          <div class="hero-kicker"><img src="static/brand/sonaris-logo.svg" alt=""><span>SONARIS CONSOLE OS · FLIPPER ZERO STUDIO</span></div>
+          <h1>DEIN FLIPPER. EIN MENÜ.</h1>
+          <p>Entwickle Flipper-Apps per KI-Agent, erstelle 1-Bit-Grafiken &amp; Animationen im Pixel-Editor, komponiere Piezo-Tracks im .fmf-Format und steuere deinen Flipper über 36 MCP-Tools.</p>
+          <div class="hero-actions" id="heroActions">
+            <button class="primary" data-open="studio">App im Studio starten</button>
+            <button data-open="media">KI-Grafik &amp; Pixel-Editor</button>
+            <button data-open="music">Musik komponieren</button>
+            <button data-open="chat">Agent-Chat öffnen</button>
+          </div>
+        </div>
+        <div class="hero-right">
+          <img class="hero-flipper" src="static/flipper-real.png" alt="Flipper Zero" draggable="false">
+          <div class="hero-stat"><div><small>GERÄT / MODUS</small><b id="homeDevVal">VM-Sandbox</b></div><span class="dot on"></span></div>
+          <div class="hero-stat"><div><small>AKTIVER KI-ANBIETER</small><b id="homeAiVal">Lade …</b></div><span class="dot"></span></div>
+        </div>
+      </div>
+
+      <div class="dash-section-head">
+        <h2>Studios &amp; Werkzeuge</h2>
+        <span>Pfeiltasten / Gamepad-Stick · Enter / A zum Starten</span>
+      </div>
+
+      <div class="dash-grid" id="dashGrid">
+        <button class="dash-tile featured" data-open="studio" tabindex="0">
+          <div><div class="tile-ico">APP</div><h3>App-Studio</h3><p>Vibecoding-Agent für echte Flipper-C-Apps (.fap) mit Live-OLED-Vorschau, Companion-Web-App, Versionen und ZIP-Export.</p></div>
+          <div class="tile-foot"><span class="tile-badge" id="badgeStudio">Projekte laden …</span><span class="tile-go">STARTEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="media" tabindex="0">
+          <div><div class="tile-ico">1B</div><h3>Grafik &amp; Video</h3><p>Echte KI-Bildgenerierung, Upload (PNG/GIF/MP4), 128×64-Pixel-Editor und Dolphin-Bibliothek.</p></div>
+          <div class="tile-foot"><span class="tile-badge" id="badgeMedia">128×64 · Pixel-Editor</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="music" tabindex="0">
+          <div><div class="tile-ico">FMF</div><h3>Musik-Studio</h3><p>KI- &amp; lokale Piezo-Komposition im .fmf-Format, Piano-Roll-Visualizer und SD-Bibliothek.</p></div>
+          <div class="tile-foot"><span class="tile-badge" id="badgeMusic">Piezo-Synth</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="chat" tabindex="0">
+          <div><div class="tile-ico">MCP</div><h3>Agent-Chat</h3><p>Direkter Chat mit dem Flipper-Agenten und Zugriff auf alle 36 MCP-Werkzeuge.</p></div>
+          <div class="tile-foot"><span class="tile-badge">36 MCP-Tools</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="device" tabindex="0">
+          <div><div class="tile-ico">IR</div><h3>Gerät &amp; IR</h3><p>USB-/BT-Verbindung, Telemetrie, IR-Fernbedienungen &amp; Lernen, SD-Karte, NFC, Sub-GHz, GPIO.</p></div>
+          <div class="tile-foot"><span class="tile-badge" id="badgeDevice">VM-Sandbox bereit</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="providers" tabindex="0">
+          <div><div class="tile-ico">KEY</div><h3>API &amp; Anbieter</h3><p>xAI, OpenAI, Hugging Face, Gemini, Anthropic, OpenRouter, Ollama &amp; Abo-CLIs mit Live-Modellliste.</p></div>
+          <div class="tile-foot"><span class="tile-badge" id="badgeProviders">API-Keys</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="code" tabindex="0">
+          <div><div class="tile-ico">DEV</div><h3>Code &amp; MCP</h3><p>Quellcode-Editor für main.c &amp; application.fam, MCP-Konfiguration und Tool-Tester.</p></div>
+          <div class="tile-foot"><span class="tile-badge">JSON-RPC 2.0</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-studio">
     <aside class="chat glass">
       <div class="chat-head">
         <h1>App beschreiben</h1>
@@ -394,7 +454,7 @@
               <input id="mediaFrames" type="number" min="1" max="48" value="16">
             </label>
           </div>
-          <label class="check"><input type="checkbox" id="mediaUseAi"> KI-Anbieter für Szenenwahl nutzen (optional)</label>
+          <label class="check"><input type="checkbox" id="mediaUseAi" checked> KI-Bildgenerierung nutzen (FLUX / OpenAI / xAI / Gemini — Fallback: Prozedural)</label>
           <button class="primary wide" id="btnMediaGenerate">Generieren</button>
         </div>
         <div id="mediaUploadPane" class="studio-pane hidden">
@@ -418,6 +478,10 @@
           <button class="primary wide" id="btnMediaConvert">In Flipper-Grafik umwandeln</button>
         </div>
         <p class="studio-status" id="mediaStatus">Noch keine Grafik. Beschreibe ein Bild oder eine Animation.</p>
+        <div class="lib-box" id="mediaLibBox">
+          <div class="lib-head"><span>SD-Grafik-Bibliothek</span><button type="button" id="btnMediaLibRefresh">Neu laden</button></div>
+          <div class="lib-list" id="mediaLibList"><span class="muted small">Noch keine gespeicherten Grafiken.</span></div>
+        </div>
       </aside>
 
       <section class="studio-stage">
@@ -437,6 +501,13 @@
           <label class="inline">FPS <input type="number" id="mediaFps" min="1" max="15" value="8"></label>
           <label class="inline"><input type="checkbox" id="mediaInvert"> Invert</label>
         </div>
+          <div class="px-tools glass" id="pxTools">
+            <button type="button" id="btnPxPen" class="active">Stift</button>
+            <button type="button" id="btnPxErase">Radierer</button>
+            <button type="button" id="btnPxInvert">Invertieren</button>
+            <button type="button" id="btnPxClear">Leeren</button>
+            <span class="px-hint">Pixel-Editor: direkt auf das Flipper-Display klicken/ziehen</span>
+          </div>
         <div class="actionbar glass studio-actions">
           <button id="btnMediaXbm">Als XBM/C-Header exportieren</button>
           <button id="btnMediaZip">Animationspaket (.zip) laden</button>
@@ -480,6 +551,10 @@
           <div class="chips" id="musicPresets"></div>
         </div>
         <p class="studio-status" id="musicStatus">Noch kein Track. Beschreibe die Musik oder wähle einen Klassiker.</p>
+        <div class="lib-box" id="musicLibBox">
+          <div class="lib-head"><span>SD-Musik-Bibliothek</span><button type="button" id="btnMusicLibRefresh">Neu laden</button></div>
+          <div class="lib-list" id="musicLibList"><span class="muted small">Noch keine .fmf-Tracks auf der SD-Karte.</span></div>
+        </div>
       </aside>
 
       <section class="studio-stage music-stage">
@@ -492,7 +567,8 @@
           </div>
           <span class="status-led" aria-hidden="true"></span>
         </div>
-        <div class="player glass">
+        <div class="music-vis-bar" id="musicVisBar" aria-label="Melodie-Visualizer"></div>
+          <div class="player glass">
           <button class="primary" id="btnMusicPlay">Play</button>
           <button id="btnMusicStop">Stop</button>
           <span class="mono now-note" id="musicNow">–</span>
@@ -562,6 +638,15 @@
   </section>
 
 </main>
+<footer class="console-bar" id="consoleBar">
+  <div class="cbar-hints">
+    <span><kbd>Q</kbd><kbd>E</kbd> / <kbd>LB</kbd><kbd>RB</kbd> Tabs</span>
+    <span><kbd>←↑↓→</kbd> Fokus</span>
+    <span><kbd>Enter</kbd> / <kbd>A</kbd> Öffnen</span>
+    <span><kbd>Esc</kbd> / <kbd>B</kbd> Start</span>
+  </div>
+  <span class="gp-badge" id="gamepadBadge">TASTATUR / GAMEPAD</span>
+</footer>
 
 
 <div class="drawer hidden" id="companionDrawer">
@@ -605,6 +690,7 @@
 
 <div class="toast" id="toast"></div>
 <script src="static/session.js"></script>
+<script src="static/console.js"></script>
 <script src="static/masterclass.js"></script>
 <script src="static/studios.js"></script>
 </body>

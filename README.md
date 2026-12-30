@@ -24,6 +24,7 @@ In der Online-Demo läuft immer die VM-Sandbox. Eine echte USB- oder Bluetooth-V
 
 | Tab | Inhalt |
 | --- | --- |
+| **Start** | Konsolen-Dashboard mit Hero-Bereich, großen Kacheln, Fokus-Glow und Tastatur-/Gamepad-Steuerung (Pfeile/Stick, Enter/A, Esc/B, Q/E bzw. LB/RB). |
 | **Studio** | App per Beschreibung erzeugen (Vibecoding-Agent), Projektverwaltung, Live-Display auf dem fotorealistischen Flipper, Companion-Vorschau, ZIP-Export, `.fap` bauen, auf den Flipper laden. |
 | **Grafik & Video** | 128×64-1-Bit-Bilder und Animationen aus Beschreibung oder Upload (PNG/JPG/WEBP/GIF, MP4/WebM mit `ffmpeg`), Dithering, Export als XBM/C-Header oder Animationspaket (`.bm` + `meta.txt`), auf den Flipper laden. |
 | **Musik** | Lokales Kompositionsmodell für den Flipper-Piezo im Flipper Music Format (`.fmf`), Stile, Stimmungen, Presets, Browser-Vorschau, Speichern unter `/ext/music_player/`, Abspielen. |
@@ -62,7 +63,7 @@ Das Skript legt `.venv` an (mit `uv`, falls vorhanden), installiert `pyserial`, 
 Aktualisieren und neu starten:
 
 ```bash
-cd ~/flipper-zero-studio && git pull && ./install-cachyos.sh && fuser -k 7337/tcp 2>/dev/null; (nohup flipper-studio ui >/tmp/flipper-studio-ui.log 2>&1 &) && sleep 2 && xdg-open http://127.0.0.1:7337
+cd ~/flipper-zero-studio && ./update.sh
 ```
 
 USB-Zugriff ohne root (optional):

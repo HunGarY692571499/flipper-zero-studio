@@ -199,15 +199,47 @@
   // ============================================================ MUSIK
   const music = { parsed: null, playing: false, ctx: null, nodes: [], timers: [], startAt: 0, raf: null, history: [] };
 
+  function renderVisBar(activeIdx = -1) {
+    const bar = S("#musicVisBar");
+    if (!bar) return;
+    const evs = (music.parsed && music.parsed.events) ? music.parsed.events.slice(0, 64) : [];
+    if (!evs.length) {
+      bar.innerHTML = '<span class="muted small">Melodie-Visualizer · Komponiere oder wähle ein Preset</span>';
+      return;
+    }
+    bar.innerHTML = evs.map((e, i) => {
+      const h = e.midi ? Math.max(18, Math.min(100, Math.round(((e.midi - 56) / 36) * 100))) : 10;
+      const cls = i === activeIdx ? " on" : "";
+      return '<i class="' + cls + '" style="height:' + h + '%"></i>';
+    }).join("");
+  }
+
   function musicIdle() {
     const c = S("#musicOled");
     const ctx = c.getContext("2d");
     paint(c, null);
     ctx.fillStyle = "#3a1c00";
-    // Grundlinie + Titel
-    for (let x = 0; x < 128; x++) ctx.fillRect(x, 40, 1, 1);
-    drawText(ctx, 4, 4, "FLIPPER PIEZO");
-    drawText(ctx, 4, 52, music.parsed ? (music.parsed.bpm + " BPM  " + music.parsed.note_count + " NOTEN") : "BEREIT");
+    drawText(ctx, 4, 3, "SONARIS PIEZO");
+    const evs = (music.parsed && music.parsed.events) ? music.parsed.events : [];
+    if (evs.length) {
+      const top = 13, bottom = 49;
+      for (let x = 0; x < 128; x += 4) ctx.fillRect(x, bottom + 1, 2, 1);
+      const step = Math.max(1, Math.floor(evs.length / 32));
+      const sample = evs.filter((_, i) => i % step === 0).slice(0, 32);
+      sample.forEach((e, k) => {
+        if (!e.midi) return;
+        const norm = Math.max(0, Math.min(1, (e.midi - 60) / 36));
+        const h = Math.round(4 + norm * (bottom - top - 4));
+        for (let y = bottom - h; y <= bottom; y++) {
+          if (y === bottom - h || (y - (bottom - h)) % 2 === 0) ctx.fillRect(k * 4, y, 3, 1);
+        }
+      });
+      drawText(ctx, 4, 54, music.parsed.bpm + " BPM " + music.parsed.note_count + " NOTEN");
+    } else {
+      for (let x = 0; x < 128; x++) ctx.fillRect(x, 38, 1, 1);
+      drawText(ctx, 4, 52, "BEREIT");
+    }
+    renderVisBar(-1);
   }
   const GLYPH_FALLBACK = null;
   function drawText(ctx, x, y, text) {
@@ -335,6 +367,7 @@
     paint(c, null);
     const cur = music.timeline.find((x) => now >= x.start && now < x.end);
     SA("#musicNotes span").forEach((s) => s.classList.toggle("on", !!cur && Number(s.dataset.i) === cur.i));
+    SA("#musicVisBar i").forEach((el, idx) => el.classList.toggle("on", !!cur && idx === (cur.i % 64)));
     // Klaviatur-Streifen: Tonhöhe C4..C7
     const top = 14, bottom = 50;
     g.fillStyle = "#3a1c00";
@@ -438,7 +471,8 @@
         return '<details class="tool-card' + (c.ok ? "" : " fail") + '"><summary>MCP · ' + esc(c.tool) + (c.ok ? "" : " · Fehler") + " · " + c.ms + " ms</summary>" +
           '<pre class="args">Argumente: ' + esc(JSON.stringify(c.arguments || {})) + "</pre><pre>" + esc(res) + "</pre></details>";
       }).join("");
-      return '<div class="msg assistant">' + esc(m.content) + cards + '<span class="engine">' + esc(m.engine || "") + "</span></div>";
+      const body = window.renderMarkdown ? window.renderMarkdown(m.content || "") : esc(m.content);
+      return '<div class="msg assistant">' + body + cards + '<span class="engine">' + esc(m.engine || "") + "</span></div>";
     }).join("");
     log.scrollTop = log.scrollHeight;
   }
@@ -518,4 +552,117 @@
   initMedia();
   initMusic();
   initChat();
+
+  // ---- Pixel-Editor (128x64) + SD-Bibliotheken ----
+  (function initExtras() {
+    let pxTool = "pen";
+    let drawing = false;
+    const canvas = S("#mediaOled");
+    if (canvas) {
+      canvas.classList.add("editable");
+      const ensureFrame = () => {
+        if (!media.frames || !media.frames.length) {
+          media.frames = [Array.from({ length: 64 }, () => Array(128).fill(0))];
+          media.idx = 0;
+          media.fps = 1;
+        }
+      };
+      const setPx = (ev) => {
+        ensureFrame();
+        const rect = canvas.getBoundingClientRect();
+        const x = Math.floor(((ev.clientX - rect.left) / rect.width) * 128);
+        const y = Math.floor(((ev.clientY - rect.top) / rect.height) * 64);
+        if (x < 0 || x >= 128 || y < 0 || y >= 64) return;
+        const val = pxTool === "pen" ? 1 : 0;
+        const fr = media.frames[media.idx];
+        fr[y][x] = val;
+        paint(canvas, fr);
+      };
+      canvas.addEventListener("pointerdown", (ev) => {
+        if (media.playing) { media.playing = false; clearInterval(media.timer); S("#btnMediaPlay").textContent = "Play"; }
+        drawing = true;
+        canvas.setPointerCapture(ev.pointerId);
+        setPx(ev);
+      });
+      canvas.addEventListener("pointermove", (ev) => { if (drawing) setPx(ev); });
+      const stopDraw = () => { drawing = false; };
+      canvas.addEventListener("pointerup", stopDraw);
+      canvas.addEventListener("pointercancel", stopDraw);
+
+      const setTool = (t) => {
+        pxTool = t;
+        if (S("#btnPxPen")) S("#btnPxPen").classList.toggle("active", t === "pen");
+        if (S("#btnPxErase")) S("#btnPxErase").classList.toggle("active", t === "erase");
+      };
+      if (S("#btnPxPen")) S("#btnPxPen").onclick = () => setTool("pen");
+      if (S("#btnPxErase")) S("#btnPxErase").onclick = () => setTool("erase");
+      if (S("#btnPxInvert")) S("#btnPxInvert").onclick = () => {
+        ensureFrame();
+        media.frames[media.idx] = media.frames[media.idx].map((row) => row.map((v) => (v ? 0 : 1)));
+        paint(canvas, media.frames[media.idx]);
+      };
+      if (S("#btnPxClear")) S("#btnPxClear").onclick = () => {
+        ensureFrame();
+        media.frames[media.idx] = Array.from({ length: 64 }, () => Array(128).fill(0));
+        paint(canvas, media.frames[media.idx]);
+      };
+    }
+
+    async function loadMediaLibrary() {
+      const box = S("#mediaLibList");
+      if (!box) return;
+      try {
+        const r = await japi("/api/media/library");
+        const items = r.items || [];
+        if (!items.length) { box.innerHTML = '<span class="muted small">Noch keine gespeicherten Grafiken auf der SD-Karte.</span>'; return; }
+        box.innerHTML = items.map((it) =>
+          '<button type="button" class="lib-item" data-mpath="' + esc(it.path) + '"><span>' + esc(it.name) + '</span><small>' + it.frames + 'F · ' + esc(it.target) + '</small></button>'
+        ).join("");
+      } catch (e) { box.innerHTML = '<span class="muted small">' + esc(e.message) + '</span>'; }
+    }
+    if (S("#btnMediaLibRefresh")) S("#btnMediaLibRefresh").onclick = loadMediaLibrary;
+    if (S("#mediaLibList")) S("#mediaLibList").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-mpath]");
+      if (!b) return;
+      try {
+        const r = await japi("/api/media/load?path=" + encodeURIComponent(b.dataset.mpath));
+        mediaSet(r.frames, r.fps, r.name);
+        note(S("#mediaStatus"), "Geladen: " + r.name + " (" + r.frame_count + " Frame(s))", "ok");
+      } catch (err) { note(S("#mediaStatus"), err.message, "err"); }
+    });
+
+    async function loadMusicLibrary() {
+      const box = S("#musicLibList");
+      if (!box) return;
+      try {
+        const r = await japi("/api/music/library");
+        const items = r.items || [];
+        if (!items.length) { box.innerHTML = '<span class="muted small">Noch keine .fmf-Tracks auf der SD-Karte.</span>'; return; }
+        box.innerHTML = items.map((it) =>
+          '<button type="button" class="lib-item" data-fpath="' + esc(it.path) + '"><span>' + esc(it.name) + '</span><small>' + (it.size || 0) + ' B</small></button>'
+        ).join("");
+      } catch (e) { box.innerHTML = '<span class="muted small">' + esc(e.message) + '</span>'; }
+    }
+    if (S("#btnMusicLibRefresh")) S("#btnMusicLibRefresh").onclick = loadMusicLibrary;
+    if (S("#musicLibList")) S("#musicLibList").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-fpath]");
+      if (!b) return;
+      try {
+        const r = await japi("/api/music/load?path=" + encodeURIComponent(b.dataset.fpath));
+        S("#musicFmf").value = r.fmf;
+        music.name = r.name;
+        music.parsed = r.parsed;
+        musicRenderMeta(r.parsed);
+        musicIdle();
+        note(S("#musicStatus"), "Geladen: " + r.name + " (" + r.parsed.note_count + " Noten)", "ok");
+      } catch (err) { note(S("#musicStatus"), err.message, "err"); }
+    });
+
+    loadMediaLibrary();
+    loadMusicLibrary();
+    if (S("#btnMediaFlipper")) S("#btnMediaFlipper").addEventListener("click", () => setTimeout(loadMediaLibrary, 1200));
+    if (S("#btnMusicSave")) S("#btnMusicSave").addEventListener("click", () => setTimeout(loadMusicLibrary, 1200));
+    if (S("#btnMusicDevice")) S("#btnMusicDevice").addEventListener("click", () => setTimeout(loadMusicLibrary, 1200));
+  })();
+
 })();

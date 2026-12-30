@@ -1437,8 +1437,23 @@ class SandboxFlipperVM:
                     names += sorted(self.app_sources)
                     return "Apps:\n" + "\n".join(f"\t{n}" for n in names)
                 if args[:1] == ["open"] and len(args) >= 2:
-                    name = " ".join(args[1:])
+                    import shlex
+                    try:
+                        parsed = shlex.split(" ".join(args[1:]))
+                    except ValueError:
+                        parsed = args[1:]
+                    name = parsed[0] if parsed else " ".join(args[1:])
+                    arg_file = parsed[1] if len(parsed) > 1 else ""
                     self.launch(name)
+                    if arg_file:
+                        self.fb.clear()
+                        self.fb.text(4, 4, name[:20], 1)
+                        self.fb.line(0, 14, 127, 14, 1)
+                        self.fb.text(4, 24, "Spielt:", 1)
+                        self.fb.text(4, 36, arg_file.rsplit("/", 1)[-1][:20], 1)
+                        self.fb.text(4, 52, "BACK = Beenden", 1)
+                        self.log("loader", f"open {name} {arg_file}")
+                        return f"Application \"{name}\" is running ({arg_file})"
                     return f"Application \"{name}\" is running"
                 if args[:1] == ["close"]:
                     self.close_app()

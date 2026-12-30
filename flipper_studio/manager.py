@@ -220,12 +220,26 @@ class FlipperManager:
 
 
 _manager: FlipperManager | None = None
+_session_managers: dict[str, FlipperManager] = {}
+_MAX_SESSION_MANAGERS = 48
 _mlock = threading.Lock()
 
 
 def get_manager() -> FlipperManager:
     global _manager
+    from . import providers
+    from .vm_sandbox import default_sd_root
+    sid = providers.current_session() if providers.hosted_mode() else ""
     with _mlock:
+        if sid:
+            m = _session_managers.get(sid)
+            if m is None:
+                if len(_session_managers) >= _MAX_SESSION_MANAGERS:
+                    oldest = next(iter(_session_managers))
+                    _session_managers.pop(oldest, None)
+                m = FlipperManager("sandbox", sd_root=default_sd_root() / sid)
+                _session_managers[sid] = m
+            return m
         if _manager is None:
             _manager = FlipperManager(os.environ.get("FLIPPER_STUDIO_MODE", "auto"))
         return _manager
@@ -235,3 +249,5 @@ def set_manager(m: FlipperManager | None) -> None:
     global _manager
     with _mlock:
         _manager = m
+        if m is None:
+            _session_managers.clear()

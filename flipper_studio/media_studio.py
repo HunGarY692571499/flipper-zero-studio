@@ -436,23 +436,33 @@ def invert_pixels(frames: list[list[list[int]]]) -> list[list[list[int]]]:
 
 
 # ------------------------------------------------------------------ Generierung
+def _animate_image(im: Image.Image, n: int, dither_mode: str = "floyd") -> list[list[list[int]]]:
+    """Erzeugt aus einem KI-Bild 1..n 128x64 1-Bit-Frames (bei n>1 sanfter Zoom/Pan-Loop)."""
+    if n <= 1:
+        return [dither(im, dither_mode, contrast=1.15)]
+    src = im.convert("RGB")
+    sw, sh = src.size
+    frames_out = []
+    for f in range(n):
+        phase = math.sin(2 * math.pi * f / n)
+        zoom = 1.0 + 0.06 * (0.5 + 0.5 * phase)
+        cw, ch = max(32, int(sw / zoom)), max(16, int(sh / zoom))
+        dx = int((sw - cw) * (0.5 + 0.18 * math.cos(2 * math.pi * f / n)))
+        dy = int((sh - ch) * 0.5)
+        crop = src.crop((max(0, dx), max(0, dy), min(sw, dx + cw), min(sh, dy + ch)))
+        frames_out.append(dither(crop, dither_mode, contrast=1.15))
+    return frames_out
+
+
 def generate(prompt: str = "", kind: str = "auto", scene: str = "", frames: int | None = None,
-             seed: int | None = None, use_ai: bool = False, provider: str | None = None) -> dict:
+             seed: int | None = None, use_ai: bool = False, provider: str | None = None,
+             dither_mode: str = "floyd") -> dict:
     prompt = (prompt or "").strip()
     scene = (scene or "").strip().lower()
-    ai_info = None
-    if use_ai and not scene:
-        ai_info = _ai_scene(prompt, provider)
-        if ai_info and ai_info.get("scene") in SCENES:
-            scene = ai_info["scene"]
-    if scene not in SCENES:
-        scene = detect_scene(prompt)
     kind = (kind or "auto").lower()
     if kind == "auto":
         animated = bool(frames and int(frames) > 1) or any(
             k in prompt.lower() for k in ("video", "anim", "bewegt", "läuft", "fliegt", "schwimmt", "puls", "glitch"))
-        if not animated and frames is None:
-            animated = scene in _ANIMATED_DEFAULT and any(k in prompt.lower() for k in ("video",))
         n = int(frames) if frames else (12 if animated else 1)
     elif kind in ("video", "animation", "anim"):
         n = int(frames) if frames else 16
@@ -460,16 +470,46 @@ def generate(prompt: str = "", kind: str = "auto", scene: str = "", frames: int 
         n = 1
     n = max(1, min(MAX_FRAMES, n))
     s = _seed(prompt, seed)
+
+    ai_info = None
+    # Echte KI-Bildgenerierung, wenn use_ai aktiv und kein festes prozedurales Preset erzwungen wurde
+    if use_ai and not scene and prompt:
+        from . import providers
+        try:
+            img_res = providers.generate_image(prompt, provider=provider, timeout=60.0)
+            im = Image.open(io.BytesIO(img_res["bytes"]))
+            im.load()
+            out = _animate_image(im, n, dither_mode=dither_mode)
+            return {
+                "ok": True, "scene": "ai_image",
+                "scene_label": f"KI-Bild ({img_res['label']})",
+                "prompt": prompt, "seed": s,
+                "frames": out, "frame_count": len(out), "fps": 8 if len(out) > 1 else 1,
+                "width": W, "height": H,
+                "engine": f"KI-Bild ({img_res['label']} · {img_res['model']}) -> 1-Bit",
+                "ai": {"provider": img_res["provider"], "model": img_res["model"], "mode": "image"},
+            }
+        except Exception as e:
+            ai_info = {"error": str(e)[:200]}
+            # Sekundärer KI-Versuch: Szene per Chat-Modell wählen
+            sc_try = _ai_scene(prompt, provider)
+            if sc_try and sc_try.get("scene") in SCENES:
+                scene = sc_try["scene"]
+                ai_info["scene"] = scene
+
+    if scene not in SCENES:
+        scene = detect_scene(prompt)
     rng = random.Random(s)
     gen = _GENERATORS[scene]
     out = []
     for f in range(n):
         t = f / n if n > 1 else 0.0
         out.append(_scene_to_pixels(gen(t, f, n, rng, prompt)))
+    engine = "Prozedural (Fallback)" if (use_ai and ai_info and ai_info.get("error")) else "Prozedural (lokal)"
     return {
         "ok": True, "scene": scene, "scene_label": SCENES[scene], "prompt": prompt, "seed": s,
         "frames": out, "frame_count": n, "fps": 8 if n > 1 else 1, "width": W, "height": H,
-        "engine": "ai+prozedural" if ai_info and ai_info.get("scene") else "prozedural (lokal)",
+        "engine": engine,
         "ai": ai_info,
     }
 
@@ -607,9 +647,37 @@ def meta_txt(frame_count: int, fps: int) -> str:
             "Bubble slots: 0\n")
 
 
+def manifest_entry(name: str) -> str:
+    return f"Name: {name}\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n"
+
+
 def manifest_txt(name: str) -> str:
-    return ("Filetype: Flipper Animation Manifest\nVersion: 1\n\n"
-            f"Name: {name}\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n")
+    return "Filetype: Flipper Animation Manifest\nVersion: 1\n\n" + manifest_entry(name)
+
+
+def merge_manifest(existing: str, name: str) -> str:
+    """Ergänzt oder aktualisiert einen Animations-Eintrag in /ext/dolphin/manifest.txt,
+    ohne bestehende Dolphin-Animationen zu überschreiben."""
+    header = "Filetype: Flipper Animation Manifest\nVersion: 1\n"
+    if not existing or "Filetype: Flipper Animation Manifest" not in existing:
+        return manifest_txt(name)
+    # In Blöcke ab "Name:" aufteilen
+    parts = re.split(r"(?m)(?=^Name:\s*)", existing)
+    head = parts[0].strip() or header.strip()
+    blocks = [b.strip() for b in parts[1:] if b.strip()]
+    new_block = manifest_entry(name).strip()
+    replaced = False
+    out_blocks = []
+    for b in blocks:
+        m = re.match(r"^Name:\s*(\S+)", b)
+        if m and m.group(1) == name:
+            out_blocks.append(new_block)
+            replaced = True
+        else:
+            out_blocks.append(b)
+    if not replaced:
+        out_blocks.append(new_block)
+    return head + "\n\n" + "\n\n".join(out_blocks) + "\n"
 
 
 def animation_files(frames, name: str = "studio_anim", fps: int = 8) -> dict[str, bytes]:
@@ -649,7 +717,14 @@ def upload_to_flipper(frames, name: str = "studio_anim", fps: int = 8, target: s
         written.append(f"{base}/meta.txt")
     else:
         actions._ensure_dir(m, "/ext/dolphin")
-        for path, data in animation_files(frames, name, fps).items():
+        existing_manifest = ""
+        try:
+            existing_manifest = m.active.storage_read("/ext/dolphin/manifest.txt").decode("utf-8", "replace")
+        except Exception:
+            existing_manifest = ""
+        files_map = animation_files(frames, name, fps)
+        files_map["dolphin/manifest.txt"] = merge_manifest(existing_manifest, name).encode("utf-8")
+        for path, data in files_map.items():
             full = "/ext/" + path
             parent = full.rsplit("/", 1)[0]
             actions._ensure_dir(m, parent)
@@ -665,3 +740,71 @@ def scenes() -> dict:
             "dithers": [{"id": "floyd", "label": "Floyd-Steinberg"}, {"id": "ordered", "label": "Ordered"},
                         {"id": "threshold", "label": "Threshold"}],
             "ffmpeg": shutil.which("ffmpeg") is not None}
+
+
+def from_bm(data: bytes) -> list[list[int]]:
+    """Dekodiert ein unkomprimiertes Flipper-.bm (0x00 + 1024 Byte XBM) in 128x64 Pixel."""
+    if len(data) < 1025 or data[0] != 0:
+        raise MediaError("Nur unkomprimierte 128x64-.bm-Dateien können geladen werden.")
+    raw = data[1:1025]
+    px = [[0] * W for _ in range(H)]
+    idx = 0
+    for y in range(H):
+        for bx in range(0, W, 8):
+            b = raw[idx]
+            idx += 1
+            for bit in range(8):
+                if b & (1 << bit):
+                    px[y][bx + bit] = 1
+    return px
+
+
+def list_library() -> dict:
+    """Listet gespeicherte Animationen auf der Flipper-/Sandbox-SD (/ext/dolphin und /ext/apps_data/flipper_studio)."""
+    from .manager import get_manager
+    m = get_manager()
+    items = []
+    for root_dir in ("/ext/dolphin", "/ext/apps_data/flipper_studio"):
+        try:
+            entries = m.active.storage_list(root_dir)
+        except Exception:
+            continue
+        for e in entries:
+            if e.get("type") != "dir":
+                continue
+            folder = f"{root_dir}/{e['name']}"
+            try:
+                sub = m.active.storage_list(folder)
+            except Exception:
+                continue
+            bms = sorted([x["name"] for x in sub if x.get("name", "").endswith(".bm")],
+                         key=lambda fn: int(re.search(r"(\d+)", fn).group(1)) if re.search(r"(\d+)", fn) else 0)
+            if bms:
+                items.append({"name": e["name"], "path": folder, "frames": len(bms),
+                              "target": "dolphin" if root_dir.endswith("dolphin") else "assets"})
+    return {"ok": True, "items": items}
+
+
+def load_from_library(path: str) -> dict:
+    from .manager import get_manager
+    if not path or not (path.startswith("/ext/dolphin/") or path.startswith("/ext/apps_data/flipper_studio/")):
+        raise MediaError("Ungültiger Bibliothekspfad.")
+    m = get_manager()
+    sub = m.active.storage_list(path)
+    bms = sorted([x["name"] for x in sub if x.get("name", "").endswith(".bm")],
+                 key=lambda fn: int(re.search(r"(\d+)", fn).group(1)) if re.search(r"(\d+)", fn) else 0)
+    if not bms:
+        raise MediaError("Keine .bm-Frames in diesem Ordner gefunden.")
+    frames = [from_bm(m.active.storage_read(f"{path}/{fn}")) for fn in bms[:MAX_FRAMES]]
+    fps = 8
+    try:
+        mt = m.active.storage_read(f"{path}/meta.txt").decode("utf-8", "replace")
+        fm = re.search(r"Frame rate:\s*(\d+)", mt)
+        if fm:
+            fps = max(1, min(20, int(fm.group(1))))
+    except Exception:
+        pass
+    name = path.rstrip("/").rsplit("/", 1)[-1]
+    return {"ok": True, "name": name, "path": path, "frames": frames, "frame_count": len(frames),
+            "fps": fps if len(frames) > 1 else 1, "width": W, "height": H,
+            "scene": "library", "scene_label": f"Bibliothek: {name}", "engine": "SD-Bibliothek"}

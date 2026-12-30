@@ -172,7 +172,9 @@ def _system_prompt() -> str:
         "Antworte immer auf Deutsch. Du arbeitest in Schritten und antwortest AUSSCHLIESSLICH mit einem JSON-Objekt:\n"
         '{"tool": "<toolname>", "arguments": {...}}  um ein Tool auszuführen, oder\n'
         '{"reply": "<Antwort an den Nutzer>"}  wenn du fertig bist.\n'
-        "Führe nur aus, was der Nutzer möchte. Erfinde keine Ergebnisse; nutze die Tool-Ergebnisse.\n\n"
+        "Führe nur aus, was der Nutzer möchte. Erfinde keine Ergebnisse; nutze die Tool-Ergebnisse.\n"
+        "WICHTIG für IR: Wenn der Nutzer z. B. 'blaupunkt power' oder 'ir senden' sagt, rufe DIREKT "
+        "flipper_ir_send(signal='Power') auf — NICHT flipper_ir_install_preset!\n\n"
         "Verfügbare MCP-Tools:\n" + "\n".join(lines))
 
 

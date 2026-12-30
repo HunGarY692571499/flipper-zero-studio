@@ -342,7 +342,18 @@ def _ai_compose(prompt: str, style: str, mood: str, bpm: int, bars: int, provide
         i = text.find("Filetype:")
         if i < 0:
             return {"provider": pid, "error": "KI lieferte kein .fmf, lokales Modell verwendet."}
-        fmf = text[i:].replace(chr(96) * 3, "").strip() + "\n"
+        raw_fmf = text[i:].split(chr(96) * 3)[0].strip()
+        # Nur gültige FMF-Kopfzeilen + Notes behalten (Trailing-Erklärungen abschneiden)
+        kept = []
+        for ln in raw_fmf.splitlines():
+            st = ln.strip()
+            if not st:
+                continue
+            if re.match(r"^(Filetype|Version|BPM|Duration|Octave|Notes)\s*:", st, re.I):
+                kept.append(st)
+                if st.lower().startswith("notes:"):
+                    break
+        fmf = "\n".join(kept) + "\n"
         v = validate_fmf(fmf)
         if not v["ok"]:
             return {"provider": pid, "error": "KI-.fmf ungültig, lokales Modell verwendet: " + "; ".join(v["errors"][:3])}
@@ -396,9 +407,43 @@ def play_on_flipper(fmf: str, name: str = "flipper_track") -> dict:
     from .manager import get_manager
     saved = save_to_flipper(fmf, name)
     m = get_manager()
+    path = saved["path"]
+    cmd = f'loader open "Music Player" "{path}"'
     try:
-        out = m.active.cli("loader open Music_Player")
+        out = m.active.cli(cmd)
+        if out and any(w in out.lower() for w in ("not found", "error", "unknown", "failed")):
+            cmd2 = f'loader open Music_Player "{path}"'
+            out2 = m.active.cli(cmd2)
+            if out2 and not any(w in out2.lower() for w in ("not found", "error", "unknown")):
+                cmd, out = cmd2, out2
     except Exception as e:
         out = f"loader: {e}"
-    return {**saved, "cli": "loader open Music_Player", "cli_output": (out or "").strip()[:300],
-            "message": saved["message"] + ". Music Player geöffnet – Titel dort auswählen."}
+    return {**saved, "cli": cmd, "cli_output": (out or "").strip()[:300],
+            "message": f"{saved['message']}. Music Player mit {path} gestartet."}
+
+
+def list_library() -> dict:
+    """Listet gespeicherte .fmf-Dateien unter /ext/music_player/."""
+    from .manager import get_manager
+    m = get_manager()
+    items = []
+    try:
+        entries = m.active.storage_list("/ext/music_player")
+    except Exception:
+        entries = []
+    for e in sorted(entries, key=lambda x: x.get("name", "")):
+        if e.get("type") == "file" and e.get("name", "").lower().endswith(".fmf"):
+            items.append({"name": e["name"][:-4], "filename": e["name"],
+                          "path": f"/ext/music_player/{e['name']}", "size": e.get("size", 0)})
+    return {"ok": True, "items": items}
+
+
+def load_from_library(path: str) -> dict:
+    from .manager import get_manager
+    if not path or not path.startswith("/ext/music_player/") or not path.lower().endswith(".fmf"):
+        raise MusicError("Ungültiger Musik-Pfad.")
+    m = get_manager()
+    fmf = m.active.storage_read(path).decode("utf-8", "replace")
+    parsed = parse_fmf(fmf)
+    name = path.rsplit("/", 1)[-1][:-4]
+    return {"ok": True, "name": name, "path": path, "fmf": fmf, "parsed": parsed, "engine": "SD-Bibliothek"}
