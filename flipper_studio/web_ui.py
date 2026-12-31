@@ -925,6 +925,35 @@ def api_music_load(path: str):
         return _err(e)
 
 
+@app.get("/api/knowledge")
+def api_knowledge(q: str = "", top_k: int = 6, doc_id: str = ""):
+    from . import knowledge
+    out = {
+        "ok": True,
+        "stats": knowledge.stats(),
+        "documents": knowledge.list_documents(),
+    }
+    if q.strip():
+        out["query"] = q.strip()
+        out["results"] = knowledge.search(q.strip(), top_k=top_k, doc_id=doc_id or None)
+    return out
+
+
+@app.get("/api/knowledge/doc")
+def api_knowledge_doc(id: str):
+    from . import knowledge
+    doc = knowledge.get_document(id)
+    if not doc:
+        return JSONResponse({"ok": False, "error": "Dokument nicht gefunden"}, status_code=404)
+    return {"ok": True, **doc}
+
+
+@app.get("/api/knowledge/system-prompt")
+def api_knowledge_system_prompt():
+    from . import knowledge
+    return {"ok": True, "content": knowledge.load_system_prompt(), "path": "docs/SYSTEM_PROMPT_SONARIS_ENGINE.md"}
+
+
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

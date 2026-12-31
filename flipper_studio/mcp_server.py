@@ -98,6 +98,13 @@ TOOLS: list[dict] = [
      "inputSchema": _schema({"fmf": S, "name": S, "play": B}, ["fmf"])},
     {"name": "flipper_device_telemetry", "description": "Firmware, Akku und SD-Speicher des echten Flippers (nur mit Hardware).",
      "inputSchema": _schema({})},
+    {"name": "flipper_knowledge_search",
+     "description": "Durchsucht die lokale SONARIS Flipper-Zero-Wissensdatenbank (Hardware, FuriOS, FAP/uFBT, GUI, CLI/RPC, Dateiformate, IR, Sub-GHz, NFC/RFID/iButton, BLE/USB/GPIO/ESP32, Fullstack/MCP, Recht DE/EU) per BM25.",
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "Suchbegriff oder technische Frage"},
+         "top_k": {"type": "integer", "description": "Anzahl Ergebnisse (1-10, Standard 5)"},
+         "doc_id": {"type": "string", "description": "Optional: Dokument-ID zur Eingrenzung"}
+     }, "required": ["query"]}},
     {"name": "flipper_ai_vibecode", "description": "Erzeugt oder verfeinert aus einer Beschreibung ein mehrteiliges Flipper-Projekt (application.fam, main.c, optional companion/) und startet die VM-Vorschau.",
      "inputSchema": _schema({"prompt": S, "appid": S, "provider": S}, ["prompt"])},
 ]
@@ -111,6 +118,12 @@ def _ai_providers(action: str = "list", provider: str = "", api_key: str = "", m
     if action == "update":
         return providers.update_provider(provider, api_key=api_key or None, model=model or None, base_url=base_url or None)
     return providers.list_providers()
+
+
+def _knowledge_search(query: str, top_k: int = 5, doc_id: str | None = None) -> dict:
+    from . import knowledge
+    hits = knowledge.search(query, top_k=int(top_k or 5), doc_id=doc_id or None)
+    return {"ok": True, "query": query, "count": len(hits), "results": hits, "stats": knowledge.stats()}
 
 
 def _ai_vibecode(prompt: str, appid: str = "", provider: str = "") -> dict:
@@ -266,4 +279,5 @@ HANDLERS: dict[str, Callable[..., Any]] = {
     "flipper_media_upload": _media_upload,
     "flipper_music_save": _music_save,
     "flipper_device_telemetry": actions.device_telemetry,
+    "flipper_knowledge_search": _knowledge_search,
 }

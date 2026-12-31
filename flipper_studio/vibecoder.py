@@ -11,10 +11,10 @@ import json
 import re
 from pathlib import Path
 
-from . import actions, providers
+from . import actions, knowledge, providers
 from .fap_templates import detect_template, scaffold, slugify
 
-SYSTEM_PROMPT = """Du bist ein erfahrener Flipper-Zero-Entwickler und Fullstack-Engineer.
+_FALLBACK_SYSTEM_PROMPT = """Du bist ein erfahrener Flipper-Zero-Entwickler und Fullstack-Engineer.
 Du schreibst echte, kompilierbare Flipper-Zero-Apps (FAP) in C mit dem Furi SDK:
 - Includes: <furi.h>, <gui/gui.h>, <gui/view_port.h>, <input/input.h>; je nach Bedarf
   <infrared.h>, <infrared_transmit.h>, <nfc/nfc.h>, <nfc/nfc_poller.h>, <furi_hal_gpio.h>,
@@ -37,6 +37,12 @@ Antworte AUSSCHLIESSLICH mit einem JSON-Objekt ohne Markdown-Rahmen:
  "files": {"application.fam": "...", "main.c": "...", "README.md": "..."}}
 Bei Folge-Prompts: ändere das bestehende Projekt kohärent und gib ALLE Dateien vollständig zurück.
 """
+
+SYSTEM_PROMPT = knowledge.load_system_prompt() or _FALLBACK_SYSTEM_PROMPT
+
+
+def get_system_prompt() -> str:
+    return knowledge.load_system_prompt() or _FALLBACK_SYSTEM_PROMPT
 
 FULLSTACK_WORDS = ("fullstack", "full-stack", "full stack", "dashboard", "web", "companion", "logging",
                    "datenlog", "protokoll", "csv", "serial bridge")
@@ -299,6 +305,8 @@ def vibecode(prompt: str, appid: str | None = None, provider: str | None = None,
         if any(k.startswith("companion/") for k in existing):
             fullstack = True
 
+    kb_hits = knowledge.search(prompt, top_k=3)
+    kb_ctx = knowledge.format_context(prompt, top_k=3, max_chars=3000)
     used = "offline"
     note = ""
     if active:
@@ -307,13 +315,15 @@ def vibecode(prompt: str, appid: str | None = None, provider: str | None = None,
             messages.append({"role": "user", "content": h["prompt"]})
             messages.append({"role": "assistant", "content": h.get("summary", "")})
         user = prompt
+        if kb_ctx:
+            user += "\n\n" + kb_ctx
         if existing:
             user += "\\n\\nAktuelles Projekt:\\n" + "\\n".join(f"=== {k} ===\\n{v}" for k, v in existing.items())
         if fullstack:
             user += "\\n\\nBitte zusätzlich einen Fullstack-Companion unter companion/ erstellen."
         messages.append({"role": "user", "content": user})
         try:
-            resp = (chat_fn or providers.chat)(messages, SYSTEM_PROMPT, active)
+            resp = (chat_fn or providers.chat)(messages, get_system_prompt(), active)
             parsed = parse_model_output(resp["text"])
             files = parsed["files"]
             if "main.c" not in files and not existing:
@@ -365,6 +375,7 @@ def vibecode(prompt: str, appid: str | None = None, provider: str | None = None,
         "validation": validation,
         "fullstack": any(f["path"].startswith("companion/") for f in files_now),
         "iteration": len(history),
+        "knowledge_hits": [{"file": h["file"], "heading": h["heading"], "score": h["score"]} for h in kb_hits],
     }
     if preview and main_c:
         try:

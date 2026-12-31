@@ -31,6 +31,7 @@
     <button data-view="device">Gerät &amp; IR</button>
     <button data-view="providers">API &amp; Anbieter</button>
     <button data-view="code">Code &amp; MCP</button>
+    <button data-view="knowledge">Wissen</button>
   </nav>
   <div class="top-actions">
     <button class="pill" id="btnProviders"><span class="dot" id="provDot"></span><span id="provBadge">KI: KEIN ANBIETER</span></button>
@@ -94,6 +95,10 @@
         <button class="dash-tile" data-open="code" tabindex="0">
           <div><div class="tile-ico">DEV</div><h3>Code &amp; MCP</h3><p>Quellcode-Editor für main.c &amp; application.fam, MCP-Konfiguration und Tool-Tester.</p></div>
           <div class="tile-foot"><span class="tile-badge">JSON-RPC 2.0</span><span class="tile-go">ÖFFNEN →</span></div>
+        </button>
+        <button class="dash-tile" data-open="knowledge" tabindex="0">
+          <div><div class="tile-ico">KB</div><h3>Wissen &amp; Engine</h3><p>Deep-Research Flipper-Wissensdatenbank (Hardware, FuriOS, FAP/uFBT, Funk, RPC, Recht) + SONARIS-Systemprompt.</p></div>
+          <div class="tile-foot"><span class="tile-badge" id="badgeKnowledge">12 Module · BM25</span><span class="tile-go">ÖFFNEN →</span></div>
         </button>
       </div>
     </div>
@@ -637,6 +642,46 @@
     </div>
   </section>
 
+  <section class="view" id="view-knowledge">
+    <div class="kb-grid">
+      <aside class="glass panel kb-side">
+        <header class="studio-head">
+          <h1>Wissensdatenbank</h1>
+          <p class="muted" id="kbMeta">Firmware 1.5.1 · SDK API 88.6 · Lokales BM25-Retrieval</p>
+        </header>
+        <div class="kb-search-row">
+          <input id="kbQuery" type="search" placeholder="Suche: CC1101, application.fam, NFC, BNetzA …" aria-label="Wissensdatenbank durchsuchen">
+          <button id="btnKbSearch" class="primary">Suchen</button>
+        </div>
+        <div class="chips kb-chips" id="kbChips">
+          <button data-q="CC1101 868 MHz EU">Sub-GHz EU</button>
+          <button data-q="application.fam fap_icon stack_size">application.fam</button>
+          <button data-q="ST25R3916 MIFARE NTAG">NFC / RFID</button>
+          <button data-q="NECext Blaupunkt IR">IR / NEC</button>
+          <button data-q="FuriMessageQueue ViewDispatcher SceneManager">FuriOS &amp; GUI</button>
+          <button data-q="Web Serial 230400 Protobuf RPC">RPC &amp; Web Serial</button>
+          <button data-q="BNetzA StGB 202a">Recht DE/EU</button>
+        </div>
+        <button id="btnKbPrompt" class="kb-prompt-btn">SONARIS Engine Systemprompt anzeigen</button>
+        <div class="kb-doc-list" id="kbDocList"></div>
+      </aside>
+      <section class="glass panel kb-main">
+        <div class="kb-head">
+          <div>
+            <h2 id="kbTitle">Flipper Zero Fachwissen</h2>
+            <p class="muted small" id="kbSources">Wähle ein Modul oder gib einen Suchbegriff ein.</p>
+          </div>
+          <div class="row">
+            <button id="btnKbAskChat">Im Agent-Chat fragen</button>
+            <button id="btnKbUseStudio" class="primary">App dazu bauen</button>
+          </div>
+        </div>
+        <div class="kb-body" id="kbBody">
+          <p class="muted">Lade Wissensdatenbank …</p>
+        </div>
+      </section>
+    </div>
+  </section>
 </main>
 <footer class="console-bar" id="consoleBar">
   <div class="cbar-hints">
@@ -693,5 +738,6 @@
 <script src="static/console.js"></script>
 <script src="static/masterclass.js"></script>
 <script src="static/studios.js"></script>
+<script src="static/knowledge.js"></script>
 </body>
 </html>

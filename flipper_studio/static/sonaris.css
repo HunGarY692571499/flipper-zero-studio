@@ -245,3 +245,37 @@ input, select, textarea { font-family: var(--sans); }
   .top-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; margin-left: 0 !important; }
   .views { display: flex !important; order: 3; flex: 1 1 100%; width: 100%; height: 40px; overflow-x: auto; justify-content: flex-start; }
 }
+
+
+/* SONARIS Knowledge Base View */
+#view-knowledge { padding: 18px 22px 46px; height: 100%; overflow: auto; }
+.kb-grid { display: grid; grid-template-columns: 330px 1fr; gap: 16px; max-width: 1480px; margin: 0 auto; min-height: calc(100vh - 140px); }
+.kb-side { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.kb-search-row { display: flex; gap: 8px; }
+.kb-search-row input { flex: 1; min-width: 0; }
+.kb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.kb-prompt-btn { width: 100%; text-align: left; border-color: rgba(255, 130, 0, .45); color: #ffb366; background: rgba(255, 130, 0, .09); font-weight: 600; }
+.kb-prompt-btn:hover { background: rgba(255, 130, 0, .18); }
+.kb-doc-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; max-height: 56vh; padding-right: 4px; }
+.kb-doc-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 9px 11px; border-radius: 8px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.07); transition: border-color .15s, background .15s; }
+.kb-doc-item:hover { border-color: rgba(0, 229, 255, .38); background: rgba(0, 229, 255, .06); }
+.kb-doc-item.active { border-color: #00e5ff; background: rgba(0, 229, 255, .12); }
+.kb-doc-title { font-size: 13px; font-weight: 600; color: #eef4fa; line-height: 1.25; }
+.kb-doc-meta { font-size: 11px; color: #8da2b8; }
+.kb-main { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; min-width: 0; }
+.kb-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid rgba(255,255,255,.08); padding-bottom: 12px; flex-wrap: wrap; }
+.kb-head h2 { margin: 0 0 4px; font-size: 19px; color: #f5f9ff; }
+.kb-body { overflow-y: auto; max-height: calc(100vh - 240px); padding-right: 6px; }
+.kb-md { font-size: 14px; line-height: 1.6; color: #d8e2ee; }
+.kb-md .md-h1 { font-size: 19px; color: #ff9c38; margin: 4px 0 10px; font-weight: 700; }
+.kb-md .md-h2 { font-size: 16px; color: #00e5ff; margin: 16px 0 8px; font-weight: 700; border-bottom: 1px solid rgba(0,229,255,.18); padding-bottom: 4px; }
+.kb-md .md-h3 { font-size: 14px; color: #ffd18a; margin: 12px 0 6px; font-weight: 600; }
+.kb-hit { background: rgba(10, 16, 28, .72); border: 1px solid rgba(0, 229, 255, .2); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+.kb-hit-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.kb-hit-actions { display: flex; align-items: center; gap: 8px; }
+.kb-score { font-family: "JetBrains Mono", monospace; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(0, 229, 255, .14); color: #67f0ff; border: 1px solid rgba(0, 229, 255, .3); }
+.kb-hit-meta { font-size: 11px; color: #8aa0b8; margin-bottom: 8px; }
+@media (max-width: 900px) {
+  .kb-grid { grid-template-columns: 1fr; }
+  .kb-body { max-height: none; }
+}

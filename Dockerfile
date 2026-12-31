@@ -13,6 +13,7 @@ RUN useradd -m -u 1000 user
 WORKDIR /app
 COPY requirements.txt pyproject.toml README.md LICENSE ./
 COPY flipper_studio ./flipper_studio
+COPY docs ./docs
 ENV PYTHONPATH=/app
 RUN pip install --upgrade pip && pip install -r requirements.txt && chown -R user:user /app
 

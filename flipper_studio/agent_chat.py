@@ -49,6 +49,15 @@ def summarize(call: dict) -> str:
         return name + ": " + _short(r)
     mode = r.get("mode_label") or r.get("active_mode") or ""
     suffix = f" [{mode}]" if mode else ""
+    if name == "flipper_knowledge_search":
+        hits = r.get("results") or []
+        if not hits:
+            return f"Keine Treffer in der Wissensdatenbank für „{r.get('query', '')}“."
+        lines = [f"Wissensdatenbank ({len(hits)} Treffer):"]
+        for h in hits[:3]:
+            snippet = h.get("excerpt", "").replace("\n", " ")[:220]
+            lines.append(f"• {h.get('doc_title')} → {h.get('heading')} [{h.get('file')}]: {snippet} …")
+        return "\n".join(lines)
     if name == "flipper_status":
         dev = r.get("device") or {}
         hw = "echter Flipper verbunden" if r.get("hardware_connected") else "kein echter Flipper verbunden, VM-Sandbox aktiv"
@@ -158,6 +167,10 @@ def route_local(text: str) -> list[tuple[str, dict]]:
         return [("flipper_subghz_scan", {})]
     if "screenshot" in low or "bildschirm" in low:
         return [("flipper_screen_and_input", {})]
+    if any(k in low for k in ("wissen", "doku", "pinout", "cc1101", "st25r3916", "stm32", "furios",
+                              "furi_", "application.fam", "ufbt", "protobuf", "bnetza", "stgb",
+                              "dateiformat", "erkläre", "was ist", "wie funktioniert", "frequenz", "t5577", "ibutton")):
+        return [("flipper_knowledge_search", {"query": t, "top_k": 3})]
     return []
 
 
@@ -250,7 +263,10 @@ def _exec_ai(session: str, name: str, args: dict, message: str) -> dict:
 def _run_ai(history: list[dict], message: str, provider: str, session: str = "default") -> tuple[str, list[dict], str | None]:
     from . import providers
     msgs = [{"role": m["role"], "content": m["content"]} for m in history[-8:] if m["role"] in ("user", "assistant")]
-    msgs.append({"role": "user", "content": message})
+    from . import knowledge
+    kb_ctx = knowledge.format_context(message, top_k=2, max_chars=1600)
+    user_content = message + ("\n\n" + kb_ctx if kb_ctx else "")
+    msgs.append({"role": "user", "content": user_content})
     calls: list[dict] = []
     system = _system_prompt()
     names = {t["name"] for t in tool_list()}
